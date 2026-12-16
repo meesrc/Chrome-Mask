@@ -775,11 +775,13 @@ const PV_OPTS = {
 // so it renders locked. Only un-marked fields are actually sent as CLI flags.
 // title / label / hint hold i18n keys; t() resolves them on render and passes a
 // plain technical label ("User-Agent") through unchanged.
+// Android is not offered: the desktop kernels ignore it. A profile that already
+// has it keeps it, because fpFieldHTML adds any stored value missing from options.
 const FP_GROUPS = [
   {
     title: "grp.identity",
     fields: [
-      { key: "uachPlatform", label: "f.os", type: "select", options: ["Windows","macOS","Linux","Android"],
+      { key: "uachPlatform", label: "f.os", type: "select", options: ["Windows","macOS","Linux"],
         hint: "h.os" },
       { key: "__device", label: "f.device", type: "device",
         hint: "h.device" },
@@ -911,7 +913,7 @@ const fpModalCtx = {
 
 function deviceOptionsHTML(ctx) {
   const fam = UACH_TO_FAM[ctx.target && ctx.target.uachPlatform] || "";
-  const list = (state.devices || []).filter(d => !fam || d.osFamily === fam);
+  const list = (state.devices || []).filter(d => fam ? d.osFamily === fam : d.osFamily !== "android");
   const active = ctx.deviceId || "";
   let opts = `<option value="" ${active === "" ? "selected" : ""}>${escapeHtml(t("o.manual"))}</option>`;
   list.forEach(d => {

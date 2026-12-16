@@ -308,17 +308,19 @@ func hostOSFamily() string {
 }
 
 func randomCore(name, osHint string) *model.Profile {
-	pool := browsers
-	if osHint != "" {
-		var filtered []browserSpec
-		for _, b := range browsers {
-			if b.osFamily == osHint {
-				filtered = append(filtered, b)
-			}
+	// Without a (known) hint: any system the kernels can really present, which
+	// leaves out Android.
+	var pool, desktop []browserSpec
+	for _, b := range browsers {
+		if b.osFamily == osHint {
+			pool = append(pool, b)
 		}
-		if len(filtered) > 0 {
-			pool = filtered
+		if b.osFamily != "android" {
+			desktop = append(desktop, b)
 		}
+	}
+	if len(pool) == 0 {
+		pool = desktop
 	}
 	b := pool[rand.Intn(len(pool))]
 	if major, full := KernelVersion(); full != "" {

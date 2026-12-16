@@ -709,3 +709,23 @@ test('a window shows that it is stopping until the backend is done', async () =>
   await stopping;
   assert.equal(app.state.stopping.size, 0);
 });
+
+test('Android is not offered, but a profile that has it opens and saves unchanged', async () => {
+  const old = { ...sampleProfile(), uachPlatform: 'Android', platform: 'Linux armv8l', platformVersion: '14.0.0', mobile: true };
+  const app = loadApp({ apiImpl: { GetProfiles: () => [old], ListDevices: () => [{ id: 'px', name: 'Pixel 8', osFamily: 'android' }] } });
+  await tick();
+  const host = new FakeEl('fpEditor');
+  app.register('fpEditor', host);
+  app.state.preview = sampleProfile();
+  app.renderFpEditorCtx(app.fpCreateCtx);
+  assert.ok(!host.innerHTML.includes('Android'), 'a new profile cannot pick it');
+
+  const modal = new FakeEl('fpModalEditor');
+  app.register('fpModalEditor', modal);
+  app.openEdit('p1');
+  assert.ok(modal.innerHTML.includes('<option selected>Android</option>'), 'shown as it is');
+  app.getEl('f_name').value = 'renamed';
+  await app.saveEdit();
+  const sent = Object.values(app.calls).flat(2).find((x) => x && x.name === 'renamed');
+  for (const k of ['uachPlatform', 'platform', 'platformVersion', 'mobile']) assert.equal(sent[k], old[k], k);
+});

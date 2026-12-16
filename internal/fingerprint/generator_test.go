@@ -277,3 +277,12 @@ func TestAllMappedTimezonesAreLoadable(t *testing.T) {
 		}
 	}
 }
+
+func TestRandomNeverPicksAndroidByItself(t *testing.T) {
+	withKernelVersion(t, "")
+	for range 300 {
+		if p := Random("t"); p.UACHPlatform == "Android" {
+			t.Fatal("picked Android, which no kernel can present")
+		}
+	}
+}
