@@ -48,14 +48,17 @@ const api = {
 
 // Gate launches behind fingerprint-chromium being installed: we open the
 // install modal instead of surfacing the Go-side "not installed" error.
+// Without a kernel these open the install prompt instead and return false / null,
+// so callers know not to announce a launch.
 const _rawLaunch     = api.launch;
 const _rawLaunchMany = api.launchMany;
 api.launch = async (id) => {
-  if (!(await ensureFPInstalled())) return;
-  return _rawLaunch(id);
+  if (!(await ensureFPInstalled())) return false;
+  await _rawLaunch(id);
+  return true;
 };
 api.launchMany = async (ids) => {
-  if (!(await ensureFPInstalled())) return 0;
+  if (!(await ensureFPInstalled())) return null;
   return _rawLaunchMany(ids);
 };
 
@@ -231,7 +234,7 @@ function profileRowHTML(p) {
       <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(p.name)}"><strong>${escapeHtml(p.name)}</strong></div>
       ${(p.tags && p.tags.length) ? `<div style="margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${p.tags.map(t => `<span class="tag dim">${escapeHtml(t)}</span>`).join("")}</div>` : ""}
     </td>
-    <td><span class="status-dot ${isRun ? "on" : "off"}"></span>${isRun ? t("status.running") : t("status.stopped")}</td>
+    <td style="white-space:nowrap"><span class="status-dot ${isRun ? "on" : "off"}"></span>${isRun ? t("status.running") : t("status.stopped")}</td>
     <td title="${escapeHtml(p.userAgent)}">${escapeHtml(p.uachPlatform || p.platform)}</td>
     <td title="${escapeHtml(p.timezone || "")}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:118px">${escapeHtml(p.timezone || "—")}</td>
     <td title="${escapeHtml(p.proxy || "")}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px">${escapeHtml(proxyLabel(p.proxy) || "—")}</td>
@@ -654,13 +657,11 @@ async function createAndMaybeLaunch(alsoLaunch) {
 
     const saved = await api.createFull(p);
     toast(tf("ui.created", saved.name));
-    if (alsoLaunch) {
-      await api.launch(saved.id);
-      toast(t("ui.launched"));
-    }
     resetCreate();
-    await refresh();
-    if (!alsoLaunch) goto("manage");
+    // launch() reports its own failure: the window exists by now, so calling
+    // that "create failed" would invite a duplicate.
+    if (alsoLaunch) await launch(saved.id);
+    else { await refresh(); goto("manage"); }
   } catch (e) { toastFail("btn.create", e); }
 }
 
@@ -705,7 +706,7 @@ function resolveConfirm(answer) {
 
 // ---------- Profile actions ----------
 async function launch(id) {
-  try { await api.launch(id); toast(t("ui.launched")); await refresh(); }
+  try { if (await api.launch(id)) toast(t("ui.launched")); await refresh(); }
   catch (e) { toastFail("btn.launch", e); }
 }
 async function stop(id) {
@@ -729,7 +730,7 @@ async function del(id) {
   } catch (e) { toastFail("btn.delete", e); }
 }
 
-async function batchLaunch() { const ids = [...state.selected]; const n = await api.launchMany(ids); toast(tf("ui.launchedN", n, ids.length)); await refresh(); }
+async function batchLaunch() { const ids = [...state.selected]; const n = await api.launchMany(ids); if (n !== null) toast(tf("ui.launchedN", n, ids.length)); await refresh(); }
 async function batchStop()   { const ids = [...state.selected]; const n = await api.stopMany(ids);   toast(tf("ui.stoppedN", n, ids.length)); await refresh(); }
 async function batchDelete() {
   const ids = [...state.selected];

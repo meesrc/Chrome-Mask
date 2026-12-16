@@ -682,3 +682,14 @@ test('the country list and relative times follow the UI language', () => {
   assert.equal(loadApp({ lang: 'de' }).countryName('de-DE'), 'Deutschland');
   assert.match(en.relativeTime(Math.floor(Date.now() / 1000) - 7200), /2 hr/);
 });
+
+// Without a kernel the launch is replaced by the install prompt. Nothing
+// started, so nothing may say that it did.
+test('a launch that only opened the install prompt is not reported as started', async () => {
+  const app = loadApp({ apiImpl: { FPBrowserStatus: () => ({ installed: false }) } });
+  await app.launch('p1');
+  app.state.selected = new Set(['p1']);
+  await app.batchLaunch();
+  assert.ok(!app.calls.Launch, 'the backend was never asked to launch');
+  assert.deepEqual(app.getEl('toasts').children.map((x) => x.textContent), [], 'nothing claimed');
+});

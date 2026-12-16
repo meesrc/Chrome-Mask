@@ -9,7 +9,7 @@ Chromium 指纹浏览器，Go + Wails v2 桌面应用（Windows）。每个窗�
 需要 Windows 10 21H2 以上和 Edge WebView2 Runtime（Win11 与较新的 Win10 默认已装）。
 
 1. 把 `chrome-mask.exe` 放进一个单独的文件夹，**从该文件夹启动**。数据会建在旁边的 `chrome-mask-data/`。
-2. 首次启动点「立即安装」，从 GitHub 下载内核（约 400 MB）。
+2. 首次启动点「立即安装」，从 GitHub 下载内核（约 190 MB，解压后约 400 MB）。
 3. 「新建窗口」→ 按需选代理 →「创建并启动」。
 
 注意：
