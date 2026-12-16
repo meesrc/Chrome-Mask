@@ -56,7 +56,7 @@ func SetEnabled(on bool) error {
 		return err
 	}
 	file = f
-	log.SetOutput(f)
+	log.SetOutput(redactingWriter{f})
 	log.Printf("logging enabled")
 	return nil
 }
@@ -73,7 +73,7 @@ func Emergency(format string, a ...any) string {
 	mu.Lock()
 	defer mu.Unlock()
 
-	line := time.Now().Format("2006/01/02 15:04:05") + " FATAL " + fmt.Sprintf(format, a...) + "\n"
+	line := time.Now().Format("2006/01/02 15:04:05") + " FATAL " + Redact(fmt.Sprintf(format, a...)) + "\n"
 	if file != nil {
 		_, _ = file.WriteString(line)
 		return FileName

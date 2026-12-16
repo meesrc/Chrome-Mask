@@ -36,6 +36,8 @@ import (
 // instead of paying for a bridge.
 var ErrNoAuthNeeded = errors.New("upstream proxy has no credentials; bridge not needed")
 
+var errInvalidURL = errors.New("proxy address is not valid; check host, port and any special characters in the password")
+
 // Bridge is a running local proxy. Close it when the profile stops.
 type Bridge struct {
 	ln        net.Listener
@@ -54,10 +56,13 @@ type Bridge struct {
 func Start(proxyURL string) (*Bridge, error) {
 	u, err := url.Parse(strings.TrimSpace(proxyURL))
 	if err != nil {
-		return nil, fmt.Errorf("parse proxy url: %w", err)
+		// Not wrapped: url.Parse errors quote the input, and for a malformed URL
+		// even the inner error can carry a slice of the password (an unescaped
+		// "/" makes it report the password as an "invalid port").
+		return nil, errInvalidURL
 	}
 	if u.Host == "" {
-		return nil, fmt.Errorf("proxy url has no host: %q", proxyURL)
+		return nil, errInvalidURL
 	}
 	if u.User == nil || u.User.Username() == "" {
 		return nil, ErrNoAuthNeeded

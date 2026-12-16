@@ -827,7 +827,8 @@ func (a *App) AddProxy(name, proxyURL, note string) (*model.Proxy, error) {
 	}
 	u, err := url.Parse(proxyURL)
 	if err != nil {
-		return nil, err
+		// Not returned as-is: the error quotes the URL, password included.
+		return nil, errors.New("代理地址格式不正确")
 	}
 	typ := u.Scheme
 	if typ == "" {
@@ -904,8 +905,8 @@ func (a *App) finishProxyEdit(p *model.Proxy, oldURL string) *ProxyUpdateResult 
 	if res.Synced > 0 {
 		// Running windows keep the old upstream: the proxy is resolved once at
 		// launch, and the bridge in front of it is already up.
-		log.Printf("proxy %s: repointed %d profile(s) to %s (%d running, still on the old address until restarted)",
-			p.ID, res.Synced, p.URL, res.Running)
+		log.Printf("proxy %s: repointed %d profile(s) (%d running, still on the old address until restarted)",
+			p.ID, res.Synced, res.Running)
 	}
 	return res
 }
