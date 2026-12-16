@@ -1,6 +1,8 @@
 package browser
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -110,5 +112,39 @@ func TestAlignVersionNeverMixesMajors(t *testing.T) {
 	}
 	if alignVersion(stale, "") != stale {
 		t.Error("an unknown kernel version is no reason to change anything")
+	}
+}
+
+func TestStartPageIsNotOpenedOnTopOfItsRestoredCopy(t *testing.T) {
+	const url = "https://shop.example/"
+	opens := func(exitType, saved string, restore bool) bool {
+		dir := t.TempDir()
+		sessions := filepath.Join(dir, "Default", "Sessions")
+		if err := os.MkdirAll(sessions, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, body := range map[string]string{
+			filepath.Join(dir, "Default", "Preferences"): `{"profile":{"exit_type":"` + exitType + `"}}`,
+			filepath.Join(sessions, "Session_1"):         "SNSS\x00" + url,
+			filepath.Join(sessions, "Session_2"):         "SNSS\x00" + saved,
+		} {
+			if err := os.WriteFile(name, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		args := startupArgs(&model.Profile{UserDataDir: dir, StartURL: url, RestoreTabs: restore})
+		return args[len(args)-1] == url
+	}
+	if opens("Normal", url, true) {
+		t.Error("the start page is restored and opened again: one more tab per launch")
+	}
+	if !opens("Normal", "https://other.example/", true) {
+		t.Error("a start page missing from the latest session must be opened")
+	}
+	if !opens("Crashed", url, true) {
+		t.Error("nothing is restored after a crash, so the start page must be opened")
+	}
+	if !opens("Normal", url, false) {
+		t.Error("without tab restore the start page is always opened")
 	}
 }

@@ -179,9 +179,10 @@ func migrateLegacyLayout(dst string) {
 
 func (a *App) startup(ctx context.Context) { a.ctx = ctx }
 
-// shutdown kills any browser still running under our control. Without this,
+// shutdown quits any browser still running under our control. Without this,
 // closing the manager leaves orphaned Chromium processes holding their
-// user-data dirs open, plus their proxy bridges still listening.
+// user-data dirs open, plus their proxy bridges still listening. Our own window
+// is already gone by now, so waiting for them freezes nothing.
 func (a *App) shutdown(context.Context) { browser.StopAll() }
 
 // JSLog — 前端桥接日志到 chorme-mask.log，便于排错。
@@ -359,6 +360,7 @@ func (a *App) DeleteProfile(id string) (*DeleteResult, error) {
 }
 
 func (a *App) DeleteProfiles(ids []string) *DeleteResult {
+	browser.StopMany(ids) // together, rather than one wait after another
 	total := &DeleteResult{}
 	for _, id := range ids {
 		r, err := a.DeleteProfile(id)
@@ -406,11 +408,9 @@ func (a *App) LaunchProfiles(ids []string) int {
 }
 
 func (a *App) StopProfiles(ids []string) int {
-	n := 0
+	n := browser.StopMany(ids)
 	for _, id := range ids {
-		if err := a.StopProfile(id); err == nil {
-			n++
-		}
+		wruntime.EventsEmit(a.ctx, "profile:stopped", id)
 	}
 	return n
 }

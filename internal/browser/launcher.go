@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ghostmask/ghostmask/internal/model"
@@ -18,7 +19,7 @@ import (
 	"github.com/ghostmask/ghostmask/internal/uierr"
 )
 
-// session tracks a launched browser process so Stop() can kill it and
+// session tracks a launched browser process so Stop() can end it and
 // Running() can report status. We hold the *exec.Cmd to access the OS process
 // handle. bridge is the per-profile local proxy, non-nil only when the
 // upstream proxy needed credential forwarding; it must be closed with the
@@ -26,11 +27,21 @@ import (
 type session struct {
 	cmd    *exec.Cmd
 	bridge *proxybridge.Bridge
+	done   chan struct{} // closed once the process is gone and the entry removed
 }
 
 var (
 	mu       sync.Mutex
 	sessions = map[string]*session{}
+	closing  bool // the manager is quitting; nothing may start any more
+)
+
+// How long a browser gets to quit by itself. Chromium writes cookies to disk
+// only every 30 seconds or on a clean exit, so killing it loses a fresh login.
+var (
+	exitTimeout   = 15 * time.Second // then it is killed
+	exitFallback  = 5 * time.Second  // then its windows are closed one by one
+	exitPollEvery = 200 * time.Millisecond
 )
 
 // ErrBrowserNotInstalled is returned when Launch can't locate the browser
@@ -243,20 +254,42 @@ func hasWindowPlacement(userDataDir string) bool {
 //
 // A URL is only appended when the profile actually has one. Passing about:blank
 // unconditionally would plant an extra blank tab in front of every restored
-// session, and an empty StartURL is supposed to mean "open nothing".
+// session, and an empty StartURL is supposed to mean "open nothing". Likewise a
+// start page that is about to be restored is not opened again: every launch
+// would add one more copy of it.
 func startupArgs(p *model.Profile) []string {
 	var args []string
 	if p.RestoreTabs {
 		args = append(args, "--restore-last-session")
 	}
 	if url := strings.TrimSpace(p.StartURL); url != "" {
-		args = append(args, url)
+		if !p.RestoreTabs || !sessionHolds(p.UserDataDir, url) {
+			args = append(args, url)
+		}
 	} else if !p.RestoreTabs {
 		// Nothing to restore and nothing to open: give it an explicit blank tab
 		// so the window isn't left showing the new-tab page.
 		args = append(args, "about:blank")
 	}
 	return args
+}
+
+// sessionHolds reports whether the tabs Chromium will restore include url. After
+// an unclean exit it restores nothing, so the answer is then no. The session
+// file is Chromium's own binary format, but URLs sit in it as plain text.
+func sessionHolds(userDataDir, url string) bool {
+	profile := filepath.Join(userDataDir, "Default")
+	prefs, err := os.ReadFile(filepath.Join(profile, "Preferences"))
+	if err != nil || !strings.Contains(string(prefs), `"exit_type":"Normal"`) {
+		return false
+	}
+	// Named by timestamp, and Glob sorts: the last one is the latest.
+	files, _ := filepath.Glob(filepath.Join(profile, "Sessions", "Session_*"))
+	if len(files) == 0 {
+		return false
+	}
+	b, err := os.ReadFile(files[len(files)-1])
+	return err == nil && strings.Contains(string(b), url)
 }
 
 // alignVersion returns p claiming a version the kernel can back up. The major
@@ -349,28 +382,41 @@ func Launch(p *model.Profile) error {
 	// reached it — and Chromium itself only reveals them in a crash dump.
 	log.Printf("profile %s: launching %s\n  args: %s", p.ID, browserPath, strings.Join(args, " "))
 
-	cmd := exec.Command(browserPath, args...)
-	if err := cmd.Start(); err != nil {
+	if err := start(p.ID, exec.Command(browserPath, args...), bridge); err != nil {
 		closeBridge(bridge)
+		return err
+	}
+	return nil
+}
+
+// start runs cmd and tracks it as the profile's browser. The checks repeat the
+// one at the top of Launch because getting here can take seconds: meanwhile the
+// manager may have begun quitting, or a second launch may have got in first.
+func start(id string, cmd *exec.Cmd, bridge *proxybridge.Bridge) error {
+	mu.Lock()
+	defer mu.Unlock()
+	if closing {
+		return errors.New("the app is closing")
+	}
+	if _, ok := sessions[id]; ok {
+		return uierr.New("alreadyRunning")
+	}
+	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start browser: %w", err)
 	}
+	s := &session{cmd: cmd, bridge: bridge, done: make(chan struct{})}
+	sessions[id] = s
 
-	mu.Lock()
-	sessions[p.ID] = &session{cmd: cmd, bridge: bridge}
-	mu.Unlock()
-
-	// Reaper: when the user closes the browser window the process exits, so
-	// drop the session entry and tear down the bridge with it.
+	// Reaper: however the process ends, drop the session entry and tear down
+	// the bridge with it.
 	go func() {
 		_ = cmd.Wait()
 		mu.Lock()
-		s := sessions[p.ID]
-		delete(sessions, p.ID)
+		delete(sessions, id)
 		mu.Unlock()
-		if s != nil {
-			closeBridge(s.bridge)
-		}
-		log.Printf("profile %s closed", p.ID)
+		closeBridge(s.bridge)
+		log.Printf("profile %s closed", id)
+		close(s.done)
 	}()
 	return nil
 }
@@ -407,21 +453,44 @@ func closeBridge(b *proxybridge.Bridge) {
 	}
 }
 
+// Stop quits the profile's browser and returns once it is gone. The profile
+// counts as running until then, so it cannot be relaunched, exported or deleted
+// while its data is still being written.
 func Stop(id string) error {
 	mu.Lock()
 	s, ok := sessions[id]
-	if !ok {
-		mu.Unlock()
-		return fmt.Errorf("not running")
-	}
-	delete(sessions, id)
 	mu.Unlock()
-
-	if s.cmd.Process != nil {
-		_ = s.cmd.Process.Kill()
+	if !ok {
+		return errors.New("not running")
 	}
-	closeBridge(s.bridge)
+	s.quit(id)
 	return nil
+}
+
+func (s *session) quit(id string) {
+	pid := s.cmd.Process.Pid
+	poll := time.NewTicker(exitPollEvery)
+	defer poll.Stop()
+	fallback, deadline := time.After(exitFallback), time.After(exitTimeout)
+
+	asked := requestExit(pid)
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-poll.C:
+			if !asked { // still starting up, no window yet
+				asked = requestExit(pid)
+			}
+		case <-fallback:
+			requestClose(pid)
+		case <-deadline:
+			log.Printf("profile %s: did not exit within %s, killing it", id, exitTimeout)
+			_ = s.cmd.Process.Kill()
+			<-s.done
+			return
+		}
+	}
 }
 
 func Running(id string) bool {
@@ -431,19 +500,34 @@ func Running(id string) bool {
 	return ok
 }
 
-// StopAll terminates every running profile. Called on app shutdown so closing
-// the manager doesn't leave orphaned browser processes and listening bridges.
+// StopMany stops the given profiles at the same time and returns how many were
+// running.
+func StopMany(ids []string) int {
+	var wg sync.WaitGroup
+	var n atomic.Int32
+	for _, id := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if Stop(id) == nil {
+				n.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	return int(n.Load())
+}
+
+// StopAll stops every running profile and refuses further launches. Called on
+// app shutdown so closing the manager doesn't leave orphaned browser processes
+// and listening bridges.
 func StopAll() {
 	mu.Lock()
-	all := sessions
-	sessions = map[string]*session{}
-	mu.Unlock()
-
-	for id, s := range all {
-		if s.cmd.Process != nil {
-			_ = s.cmd.Process.Kill()
-		}
-		closeBridge(s.bridge)
-		log.Printf("profile %s stopped on shutdown", id)
+	closing = true
+	ids := make([]string, 0, len(sessions))
+	for id := range sessions {
+		ids = append(ids, id)
 	}
+	mu.Unlock()
+	StopMany(ids)
 }

@@ -693,3 +693,19 @@ test('a launch that only opened the install prompt is not reported as started', 
   assert.ok(!app.calls.Launch, 'the backend was never asked to launch');
   assert.deepEqual(app.getEl('toasts').children.map((x) => x.textContent), [], 'nothing claimed');
 });
+
+test('a window shows that it is stopping until the backend is done', async () => {
+  let finish;
+  const app = loadApp({ apiImpl: {
+    GetProfiles: () => [sampleProfile()], GetRunningStatus: () => ({ p1: true }),
+    StopProfile: () => new Promise((r) => { finish = r; }),
+  } });
+  await tick();
+  const stopping = app.stop('p1');
+  const row = app.profileRowHTML(app.state.profiles[0]);
+  assert.ok(row.includes(app.I18N.t('status.stopping')) && row.includes('disabled'), 'says so, and Stop cannot be pressed twice');
+  await tick();
+  finish();
+  await stopping;
+  assert.equal(app.state.stopping.size, 0);
+});

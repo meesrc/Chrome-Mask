@@ -65,6 +65,7 @@ api.launchMany = async (ids) => {
 let state = {
   profiles: [],
   running: {},
+  stopping: new Set(),      // asked to quit, still saving their data
   proxies: [],
   devices: [],
   deviceId: "",
@@ -225,6 +226,7 @@ function render() {
 
 function profileRowHTML(p) {
   const isRun = !!state.running[p.id];
+  const ending = isRun && state.stopping.has(p.id);
   const sel = state.selected.has(p.id);
   // data-id on the row itself: the context menu needs to know which row was
   // right-clicked, and only the checkbox carried an id before.
@@ -234,12 +236,12 @@ function profileRowHTML(p) {
       <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(p.name)}"><strong>${escapeHtml(p.name)}</strong></div>
       ${(p.tags && p.tags.length) ? `<div style="margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${p.tags.map(t => `<span class="tag dim">${escapeHtml(t)}</span>`).join("")}</div>` : ""}
     </td>
-    <td style="white-space:nowrap"><span class="status-dot ${isRun ? "on" : "off"}"></span>${isRun ? t("status.running") : t("status.stopped")}</td>
+    <td style="white-space:nowrap"><span class="status-dot ${isRun ? "on" : "off"}"></span>${t(ending ? "status.stopping" : isRun ? "status.running" : "status.stopped")}</td>
     <td title="${escapeHtml(p.userAgent)}">${escapeHtml(p.uachPlatform || p.platform)}</td>
     <td title="${escapeHtml(p.timezone || "")}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:118px">${escapeHtml(p.timezone || "—")}</td>
     <td title="${escapeHtml(p.proxy || "")}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px">${escapeHtml(proxyLabel(p.proxy) || "—")}</td>
     <td class="actions">
-      ${isRun ? `<button class="secondary" onclick="stop('${p.id}')">${t("btn.stop")}</button>` : `<button class="primary" onclick="launch('${p.id}')">${t("btn.launch")}</button>`}
+      ${isRun ? `<button class="secondary" ${ending ? "disabled" : ""} onclick="stop('${p.id}')">${t("btn.stop")}</button>` : `<button class="primary" onclick="launch('${p.id}')">${t("btn.launch")}</button>`}
       <button class="ghost" onclick="openEdit('${p.id}')">${t("btn.edit")}</button>
       <button class="ghost" onclick="openClone('${p.id}')">${t("btn.clone")}</button>
       <button class="danger" onclick="del('${p.id}')">${t("btn.delete")}</button>
@@ -709,8 +711,16 @@ async function launch(id) {
   try { if (await api.launch(id)) toast(t("ui.launched")); await refresh(); }
   catch (e) { toastFail("btn.launch", e); }
 }
+// A browser gets a few seconds to save its data before it is gone, so the rows
+// say so in the meantime.
+async function whileStopping(ids, work) {
+  ids.forEach(id => state.stopping.add(id));
+  render();
+  try { return await work(); }
+  finally { ids.forEach(id => state.stopping.delete(id)); await refresh(); }
+}
 async function stop(id) {
-  try { await api.stop(id); toast(t("status.stopped")); await refresh(); }
+  try { await whileStopping([id], () => api.stop(id)); toast(t("status.stopped")); }
   catch (e) { toastFail("btn.stop", e); }
 }
 async function del(id) {
@@ -721,7 +731,7 @@ async function del(id) {
     note: t("confirm.note.userData"),
   })) return;
   try {
-    const r = await api.del(id);
+    const r = await whileStopping([id], () => api.del(id));
     state.selected.delete(id);
     // A profile pointed at a directory outside the app's own data folder keeps
     // that folder — say so rather than implying everything was removed.
@@ -731,7 +741,7 @@ async function del(id) {
 }
 
 async function batchLaunch() { const ids = [...state.selected]; const n = await api.launchMany(ids); if (n !== null) toast(tf("ui.launchedN", n, ids.length)); await refresh(); }
-async function batchStop()   { const ids = [...state.selected]; const n = await api.stopMany(ids);   toast(tf("ui.stoppedN", n, ids.length)); await refresh(); }
+async function batchStop()   { const ids = [...state.selected]; const n = await whileStopping(ids, () => api.stopMany(ids)); toast(tf("ui.stoppedN", n, ids.length)); }
 async function batchDelete() {
   const ids = [...state.selected];
   if (!await askConfirm({
@@ -739,7 +749,7 @@ async function batchDelete() {
     message: tf("confirm.delProfiles.msg", ids.length),
     note: t("confirm.note.userDataMany"),
   })) return;
-  const r = await api.delMany(ids);
+  const r = await whileStopping(ids, () => api.delMany(ids));
   state.selected.clear();
   const kept = (r && r.dataKept) ? " · " + tf("ui.keptN", r.dataKept) : "";
   toast(tf("ui.deletedN", (r && r.deleted) || 0, ids.length) + kept);
