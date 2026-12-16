@@ -325,7 +325,17 @@ func GetFPStatus() FPStatus {
 // machine's Chrome install — is the single source of truth for the version a
 // Profile's UA should claim, so it has to follow the same precedence as the
 // binary: a self-built kernel wins over a managed download.
+//
+// Read from the executable itself where possible. version.txt is written by
+// hand for a self-built kernel and is missing altogether from a build the user
+// merely pointed at, and a wrong answer here makes every window contradict
+// itself.
 func InstalledVersion() string {
+	if bin := selectedBinaryPath(); bin != "" {
+		if v := binaryVersion(bin); v != "" {
+			return v
+		}
+	}
 	b, err := os.ReadFile(filepath.Join(kernelRoot(), fpVersionFil))
 	if err != nil {
 		return ""
@@ -335,8 +345,10 @@ func InstalledVersion() string {
 
 // InstalledMajor returns the kernel's major version as an int (148), or 0 when
 // unknown. The flag builder uses it to drop flags that upstream retired.
-func InstalledMajor() int {
-	v := InstalledVersion()
+func InstalledMajor() int { return majorOf(InstalledVersion()) }
+
+// majorOf returns the leading component of a dotted version, or 0.
+func majorOf(v string) int {
 	if i := strings.IndexByte(v, '.'); i > 0 {
 		v = v[:i]
 	}

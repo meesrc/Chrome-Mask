@@ -89,3 +89,26 @@ func TestStartupArgsHasNoBuiltInStartPage(t *testing.T) {
 		}
 	}
 }
+
+func TestAlignVersionNeverMixesMajors(t *testing.T) {
+	const kernel = "151.0.7922.71"
+	stale := &model.Profile{ID: "p", BrowserVersion: "148", BrowserFullVersion: "148.0.7778.215"}
+	got := alignVersion(stale, kernel)
+	args := buildFingerprintFlags(got, majorOf(kernel), Caps{}, true).Args
+	if v, _ := flagValue(args, "--fingerprint-brand-version"); v != kernel {
+		t.Errorf("brand version = %q, want the kernel's %q", v, kernel)
+	}
+	if stale.BrowserFullVersion != "148.0.7778.215" {
+		t.Error("the stored profile was modified; launching must not edit it")
+	}
+	if got := alignVersion(&model.Profile{}, kernel); got.BrowserFullVersion != kernel {
+		t.Errorf("a profile with no version must take the kernel's, got %q", got.BrowserFullVersion)
+	}
+	same := &model.Profile{BrowserFullVersion: "151.0.1.2"}
+	if alignVersion(same, kernel) != same {
+		t.Error("a build within the same major is coherent and must be left alone")
+	}
+	if alignVersion(stale, "") != stale {
+		t.Error("an unknown kernel version is no reason to change anything")
+	}
+}

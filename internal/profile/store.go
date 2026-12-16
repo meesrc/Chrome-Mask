@@ -117,7 +117,6 @@ func NewStoreWithKey(path, userDataDir string, key []byte) (*Store, error) {
 	fieldsByID := map[string]map[string]json.RawMessage{}
 	_ = json.Unmarshal(b, &fieldsByID)
 
-	major, full := fingerprint.KernelVersion()
 	dirty := false
 	// Profiles written before SortOrder existed all decode to 0, which List()
 	// would otherwise tie-break arbitrarily against genuinely-first profiles.
@@ -165,14 +164,7 @@ func NewStoreWithKey(path, userDataDir string, key []byte) (*Store, error) {
 			p.StartURL = ""
 			dirty = true
 		}
-		// Heal version drift after a kernel upgrade: keep the UA-CH versions in
-		// sync with the kernel actually launched, otherwise detection sites flag
-		// "claimed vs detected" mismatches (says 122, engine is 148). The version
-		// comes from the managed kernel, never from whatever Chrome the host
-		// happens to have installed.
-		if full != "" && p.BrowserFullVersion != full {
-			p.BrowserVersion = major
-			p.BrowserFullVersion = full
+		if healVersion(p) {
 			dirty = true
 		}
 		// An empty WebRTC mode used to mean "leave Chromium's default alone",
@@ -186,23 +178,53 @@ func NewStoreWithKey(path, userDataDir string, key []byte) (*Store, error) {
 			p.WebRTCMode = "disable"
 			dirty = true
 		}
-		// Heal the UA string separately, because it can be wrong even when the
-		// version is right: profiles written before we knew about Chrome's UA
-		// reduction carry the full four-part version ("Chrome/148.0.7778.215"),
-		// which no real Chrome sends and which the kernel would never produce.
-		// Keying this off the version check alone would leave them unfixed on an
-		// up-to-date kernel.
-		if want := fingerprint.UAVersion(p.BrowserFullVersion); want != "" && p.UserAgent != "" {
-			if healed := uaChromeVersionRe.ReplaceAllString(p.UserAgent, "Chrome/"+want); healed != p.UserAgent {
-				p.UserAgent = healed
-				dirty = true
-			}
-		}
 	}
 	if dirty {
 		_ = s.save()
 	}
 	return s, nil
+}
+
+// healVersion brings the version a profile claims in line with the kernel in
+// use, and reports whether it changed anything.
+func healVersion(p *model.Profile) bool {
+	changed := false
+	// Version drift after a kernel change: detection sites flag "claimed vs
+	// detected" mismatches (says 122, engine is 148). The version comes from the
+	// kernel we launch, never from whatever Chrome the host has installed.
+	if major, full := fingerprint.KernelVersion(); full != "" && p.BrowserFullVersion != full {
+		p.BrowserVersion = major
+		p.BrowserFullVersion = full
+		changed = true
+	}
+	// The UA string is healed separately, because it can be wrong even when the
+	// version is right: profiles written before we knew about Chrome's UA
+	// reduction carry the full four-part version ("Chrome/148.0.7778.215"),
+	// which no real Chrome sends and which the kernel would never produce.
+	if want := fingerprint.UAVersion(p.BrowserFullVersion); want != "" && p.UserAgent != "" {
+		if healed := uaChromeVersionRe.ReplaceAllString(p.UserAgent, "Chrome/"+want); healed != p.UserAgent {
+			p.UserAgent = healed
+			changed = true
+		}
+	}
+	return changed
+}
+
+// SyncKernelVersion applies the current kernel version to every loaded profile.
+// Loading does this too, but the kernel can also change while the app runs.
+func (s *Store) SyncKernelVersion() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dirty := false
+	for _, p := range s.data {
+		if healVersion(p) {
+			dirty = true
+		}
+	}
+	if !dirty {
+		return nil
+	}
+	return s.save()
 }
 
 func pathExists(p string) bool {

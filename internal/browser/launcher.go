@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -254,6 +255,23 @@ func startupArgs(p *model.Profile) []string {
 	return args
 }
 
+// alignVersion returns p claiming a version the kernel can back up. The major
+// in the UA string always comes from the engine, while client hints repeat
+// whatever version we pass — so a profile naming another major reports two
+// versions at once. Returns a copy when it changes anything: the stored profile
+// is the store's to update.
+func alignVersion(p *model.Profile, kernelVersion string) *model.Profile {
+	if kernelVersion == "" || majorOf(p.BrowserFullVersion) == majorOf(kernelVersion) {
+		return p
+	}
+	log.Printf("profile %s: claims Chrome %q but the kernel is %s; using the kernel's version",
+		p.ID, p.BrowserFullVersion, kernelVersion)
+	q := *p
+	q.BrowserFullVersion = kernelVersion
+	q.BrowserVersion = strconv.Itoa(majorOf(kernelVersion))
+	return &q
+}
+
 func Launch(p *model.Profile) error {
 	mu.Lock()
 	if _, ok := sessions[p.ID]; ok {
@@ -266,13 +284,20 @@ func Launch(p *model.Profile) error {
 	if browserPath == "" {
 		return ErrBrowserNotInstalled
 	}
+	// The version of the binary about to run, which is not necessarily the one
+	// chosen in settings: GHOSTMASK_CHROME and browser_path.txt outrank it.
+	kernelVersion := binaryVersion(browserPath)
+	if kernelVersion == "" {
+		kernelVersion = InstalledVersion()
+	}
+	p = alignVersion(p, kernelVersion)
 	if err := os.MkdirAll(p.UserDataDir, 0755); err != nil {
 		return err
 	}
 	// Refuse a downgrade before spending a launch on it: Chromium would start,
 	// CHECK-fail on the newer on-disk schema and vanish, leaving nothing for the
 	// user to go on. See profileversion.go.
-	if err := checkProfileVersion(p.UserDataDir, InstalledVersion()); err != nil {
+	if err := checkProfileVersion(p.UserDataDir, kernelVersion); err != nil {
 		log.Printf("profile %s: %v", p.ID, err)
 		return err
 	}
@@ -306,7 +331,7 @@ func Launch(p *model.Profile) error {
 	if p.GPUMode == "enable" {
 		hostGPU = HostGPUAccelerated()
 	}
-	plan := buildFingerprintFlags(p, InstalledMajor(), caps, hostGPU)
+	plan := buildFingerprintFlags(p, majorOf(kernelVersion), caps, hostGPU)
 	for _, n := range plan.Notes {
 		log.Printf("profile %s: fingerprint flag note: %s", p.ID, n)
 	}

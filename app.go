@@ -436,9 +436,11 @@ func (a *App) InstallFPBrowser() (string, error) {
 		})
 	})
 	if err == nil {
-		// Profiles created later in this session should claim the version we
-		// just installed rather than the pre-install default.
-		fingerprint.SetKernelVersion(browser.InstalledVersion())
+		// Profiles existing and new should claim the version we just installed
+		// rather than the pre-install default.
+		if serr := a.syncKernelVersion(); serr != nil {
+			log.Printf("kernel installed, but profiles were not saved with its version: %v", serr)
+		}
 	}
 	return path, err
 }
@@ -762,8 +764,18 @@ func (a *App) SetKernelPath(p string) error {
 	}
 	browser.SetKernelPath(p)
 	browser.ResetGPUProbe()
+	return a.syncKernelVersion()
+}
+
+// syncKernelVersion makes the generator and every loaded profile claim the
+// version of the kernel now in use. While locked the stores are closed; Unlock
+// loads them against the new version.
+func (a *App) syncKernelVersion() error {
 	fingerprint.SetKernelVersion(browser.InstalledVersion())
-	return nil
+	if a.store == nil {
+		return nil
+	}
+	return a.store.SyncKernelVersion()
 }
 
 // IsLocked tells the UI whether to show the unlock screen on startup.

@@ -1864,6 +1864,18 @@ async function checkFpStatus() {
   }
 }
 
+// The profile being composed on the create page lives only here, so the backend
+// cannot bring it in line after a kernel change the way it does saved ones.
+function syncPreviewVersion() {
+  const p = state.preview, full = state.kernelVersion;
+  if (!p || !full || p.browserFullVersion === full) return;
+  p.browserFullVersion = full;
+  p.browserVersion = full.split(".")[0];
+  p.userAgent = (p.userAgent || "").replace(/Chrome\/[\d.]+/, "Chrome/" + uaVersion(full));
+  renderPreview();
+  renderFpEditor();
+}
+
 function updateFpBanner(status) {
   const banner = document.getElementById("fpBanner");
   const shown = !(status && status.installed);
@@ -1902,6 +1914,7 @@ async function doFpInstall() {
     await api.fpInstall();
     toast(t("fp.toast.installed"), "success");
     await checkFpStatus();
+    syncPreviewVersion();
     fpInstalling = false;
     document.getElementById("fpInstallBackdrop").classList.remove("open");
   } catch (e) {
@@ -2017,6 +2030,8 @@ async function applyKernelPath(path) {
     // The claimed Chrome version follows the kernel, so the fingerprint editor
     // and its version warning have to be re-read, not left showing the old one.
     await checkFpStatus();
+    syncPreviewVersion();
+    await refresh();
     show("已切换，下次启动窗口生效", "hint ok");
   } catch (e) { show("切换失败: " + ((e && e.message) || e), "hint err"); }
 }
