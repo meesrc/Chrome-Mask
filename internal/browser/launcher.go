@@ -89,9 +89,9 @@ func baseChromiumArgs(userDataDir string) []string {
 		"--no-first-run",
 		"--no-default-browser-check",
 		"--disable-session-crashed-bubble",
-		// ungoogled strips the Web Store's private install API, so the store's
-		// "Add to Chrome" button can never work. Installing a .crx directly is
-		// the supported path — but only with this ungoogled switch, which turns
+		// On the managed kernel the store's "Add to Chrome" button cannot work
+		// (see webStoreArgs), so opening a .crx directly is the way to install.
+		// That needs this ungoogled switch, which turns
 		// "download the .crx as a file" into an install prompt. No web-visible
 		// surface changes; it only affects how the browser handles the download.
 		"--extension-mime-request-handling=always-prompt-for-install",
@@ -119,7 +119,10 @@ const translateScriptURL = "https://translate.googleapis.com/translate_a/element
 //     button greys out because the page can no longer see chrome.webstorePrivate.
 //  2. The default CRX download URL points at the same dead .qjz9zk host.
 //
-// Both are fixable purely from the command line, with no kernel patch:
+// These flags fix both. A third break needs a kernel patch: inox-patchset/0005
+// empties DownloadCrx() and StartCrxInstaller(), so the button works but nothing
+// downloads. 027-restore-webstore-install.patch puts them back, hence one-click
+// installs work on the self-built kernel and not on the managed one.
 //
 //   - --apps-gallery-url routes through webstore_override.cc's *delegated
 //     availability check* (upstream Chromium code ungoogled leaves intact),
@@ -138,7 +141,7 @@ const translateScriptURL = "https://translate.googleapis.com/translate_a/element
 // resolves the prompt icon against the store origin, so nothing in the install
 // flow depends on the dead API host. Install-signature verification fails open
 // on a non-official build (no Google signing infrastructure), so it does not
-// block. This works on the managed 148 kernel and the self-built 151 alike.
+// block.
 var webStoreArgs = []string{
 	"--apps-gallery-url=https://chromewebstore.google.com",
 	"--apps-gallery-update-url=https://clients2.google.com/service/update2/crx",

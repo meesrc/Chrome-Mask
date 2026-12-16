@@ -1,79 +1,82 @@
 # Chrome-Mask
 
-Chromium 指纹浏览器 · Go + Wails v2 桌面应用。为每个 Profile 拉起隔离的浏览器窗口，带独立指纹与独立代理。
+Chromium 指纹浏览器，Go + Wails v2 桌面应用（Windows）。每个窗口（Profile）是一个隔离的浏览器，有独立的指纹、代理和登录数据。
 
-内核使用 [`adryfish/fingerprint-chromium`](https://github.com/adryfish/fingerprint-chromium)（ungoogled-chromium 分支，C++ 层指纹伪装），首次运行时自动下载。**不做 JS 注入** —— 伪装全部通过 `--fingerprint-*` 命令行参数完成，因为 JS 注入覆盖不到 Worker、ServiceWorker、嵌套 iframe 和出站 HTTP 头。
+伪装全部在内核的 C++ 层完成，通过 `--fingerprint-*` 启动参数控制，**不注入 JS、不开调试端口**。
 
-选型分析见 [`docs/fingerprint-browser-options.md`](docs/fingerprint-browser-options.md)，开发约定见 [`CLAUDE.md`](CLAUDE.md)。
+## 使用
 
-## 运行
+需要 Windows 10 21H2 以上和 Edge WebView2 Runtime（Win11 与较新的 Win10 默认已装）。
 
-```powershell
-.\buildwindows.bat          # 构建，产物复制到 ./chrome-mask.exe
-wails dev                   # 开发（热重载）
-wails build -clean          # 改了 App 方法签名或结构体字段后必须用这个
-go test ./...               # 测试
-go run scripts/check_fp.go -install   # 下载内核并验证可用
-```
+1. 把 `chrome-mask.exe` 放进一个单独的文件夹，**从该文件夹启动**。数据会建在旁边的 `chrome-mask-data/`。
+2. 首次启动点「立即安装」，从 GitHub 下载内核（约 400 MB）。
+3. 「新建窗口」→ 按需选代理 →「创建并启动」。
 
-`wails` CLI 在 `~/go/bin/`。日志：`Get-Content chrome-mask.log -Wait`。
+注意：
 
-## 架构
-
-```
-main.go                     Wails 入口（options.App + Bind + OnShutdown）
-app.go                      所有前端可调方法（Profile CRUD / 启停 / 代理 / 导入导出）
-internal/
-  browser/
-    fpbrowser.go            内核下载与版本管理（GitHub releases，按平台选资产）
-    fpflags.go              Profile → --fingerprint-* CLI 参数，版本感知
-    launcher.go             exec.Command 启动 Chromium，管理会话与代理桥
-  proxybridge/bridge.go     本地无认证代理，出站挂凭据（Chromium 会丢弃内联凭据）
-  fingerprint/
-    generator.go            按 OS 家族联动生成一致指纹
-    devices.go              28 个真实机型预设
-    kernel_version.go       版本源 = 已安装内核自身
-  model/profile.go          Profile 数据结构
-  profile/store.go          JSON 持久化（路径与版本自愈）
-  proxypool/store.go        代理池持久化
-frontend/dist/              原生 HTML/CSS/JS，无打包器
-chromium-patches/           遗留：早期自编译 Chromium 方案，不参与构建
-```
-
-## 数据位置
-
-全部在 `chrome-mask-data/` 下，复制该目录 + exe 即可迁移：
-
-```
-chrome-mask-data/
-  profiles.json             map[id]*Profile
-  proxies.json              map[id]*Proxy
-  user-data/<profile-id>/   每个 Profile 的浏览器数据目录
-  fp-chromium/              内核 + version.txt
-```
+- **换电脑用「迁移数据」**，不要直接复制文件夹。Cookie 的密钥绑定在原电脑的 Windows 账号上，直接复制会丢失登录状态。
+- **访问密码忘了无法找回。** 它加密窗口列表和代理配置；各窗口的浏览器数据不在加密范围内。
+- **内核只能往高版本换。** 被高版本打开过的窗口，低版本内核打不开，程序会拦下并提示。
+- 迁移时没设密码的迁移包是明文的，等同于账号本身，不要外发。
+- 出问题先到「系统设置 → 诊断」打开日志再复现。日志在 `chrome-mask.exe` 旁边的 `chrome-mask.log`，代理密码会被隐去，但含窗口 ID 和启动参数。
 
 ## 功能
 
-**Profile** — 随机生成（UA/UA-CH/时区/分辨率联动）、机型预设、编辑、克隆、导入导出、搜索过滤、标签、分组、批量启停删
+- **窗口**：随机指纹、28 个机型预设、编辑、克隆、分组、拖动排序、搜索、批量启停删、记忆标签页
+- **代理**：http / https / socks5，支持账号密码（不弹认证框）、批量导入、连通测试；改了代理池会同步到使用它的窗口
+- **安全**：可选访问密码，窗口列表和代理配置用 AES-256-GCM 加密
+- **迁移**：连同登录状态一起搬到另一台电脑
+- **界面**：11 种语言（简中、繁中、英、日、韩、德、法、西、葡、俄、越）
 
-**运行时** — 独立 user-data-dir / 代理 / 时区；启动统计；3 秒轮询运行状态；关闭应用自动清理进程
+## 内核
 
-**代理** — 代理池、批量导入、代理测试（IP / 国家 / 城市 / 延迟）、**带认证代理自动本地桥接**（无认证弹窗）
+| | 官方内核（默认） | 自编译内核 |
+|---|---|---|
+| 来源 | [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium)，自动下载 | [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium) 151 + [`kernel-patches/`](kernel-patches/) |
+| 安装 | 程序内一键 | 放进 `chrome-mask-data/chromium-kernel/`，在「系统设置」里选 |
+| 伪装 `screen.*`、内存 | 不支持 | 支持 |
+| 网页可识别的标识 | 有：`'fakeShadowRoot' in Element.prototype` | 无 |
+| 应用商店一键安装扩展 | 不支持 | 支持 |
 
-**指纹** — 平台、平台版本、品牌版本、CPU 核心数、时区、语言、Accept-Language、窗口尺寸、WebRTC 策略；Canvas / WebGL / Audio / 字体 / ClientRects 噪声由 `--fingerprint` 种子在 C++ 层驱动，种子从 Profile ID 派生（同 Profile 稳定、跨 Profile 唯一）
-
-**UI** — 暗色主题、6 语言、Toast 通知、事件驱动刷新
+自编译步骤见 [`docs/ungoogled-chromium-build.md`](docs/ungoogled-chromium-build.md)。
 
 ## 已知边界
 
-Chrome 144+ 移除了一批指纹参数，以下面**内核不覆盖、我们也不注入**，会报告宿主机真实值：
+- **两种内核都报宿主机真实值**：`colorDepth`、`devicePixelRatio`、`maxTouchPoints`、`navigator.vendor`、`pdfViewerEnabled`、`doNotTrack`。界面上列为只读。
+- **官方内核另外两项**：`screen.*` 是宿主机真实值（分辨率只决定窗口大小）；`deviceMemory` 固定为 8。
+- **GPU 默认不伪装**，如实上报本机显卡，所以同一台电脑上的窗口显示相同的显卡。
+- **网页翻译不可用**：缺少 Google API key，可装翻译扩展代替。
+- 平台选项里的 Android 不生效：桌面内核不支持。
 
-`deviceMemory`、`colorDepth`、`pixelRatio`、`maxTouchPoints`、`navigator.vendor`、`pdfViewerEnabled`、`doNotTrack`、`screen.*`
+## 开发
 
-这些字段在 UI 中标为锁定态。`screenW/H` 部分生效（用于 `--window-size`，让 `window.outer*` 自洽）。
+```powershell
+.\buildwindows.bat                          # 构建，产物在 build\bin\chrome-mask.exe
+.\buildwindows.bat clean                    # 全量重建；改了 App 方法签名或结构体字段后用
+cd build\bin; .\chrome-mask.exe             # 运行：一律在 build\bin 下
+go test ./...                               # Go 测试
+node --test frontend/tests/app.test.mjs     # 前端测试
+```
 
-macOS ARM / Linux ARM 无官方内核构建。
+**不要直接运行 `wails build -clean`**：它会清空 `build\bin`，连同里面的用户数据。
 
-## 依赖
+需要 Go、[Wails v2 CLI](https://wails.io/)（装在 `~/go/bin`）；前端测试需要 Node。架构和开发约定见 [`CLAUDE.md`](CLAUDE.md)，内核选型经过见 [`docs/fingerprint-browser-options.md`](docs/fingerprint-browser-options.md)。
 
-Edge WebView2 Runtime（Win10 21H2+ / Win11 默认已装）。
+```
+main.go, app.go        入口；前端可调用的全部方法
+internal/
+  browser/             内核下载与选择、Profile → 启动参数、启动与回收进程
+  fingerprint/         指纹生成、机型预设
+  profile/ proxypool/  窗口列表与代理池的存储
+  proxybridge/         本地代理桥：替浏览器向上游提交账号密码
+  settings/ secretstore/  设置、访问密码、静态加密
+  migrate/             迁移包
+  logging/             日志（默认关闭，写入前隐去代理密码）
+  uierr/ fsutil/ model/   可翻译的错误码、原子写文件、数据结构
+frontend/dist/         手写 HTML/CSS/JS，无打包器；文案全部在 i18n.js
+kernel-patches/        自编译内核的补丁集
+```
+
+## 第三方组件
+
+见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
