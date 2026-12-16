@@ -17,6 +17,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -88,7 +90,7 @@ func Start(proxyURL string) (*Bridge, error) {
 	case "http", "https", "":
 		// net/http derives Proxy-Authorization from the URL's userinfo, so
 		// plain HTTP forwarding needs no extra handling.
-		b.transport = &http.Transport{Proxy: http.ProxyURL(u)}
+		b.transport = &http.Transport{Proxy: http.ProxyURL(u), TLSClientConfig: upstreamTLS("")}
 		b.dialTunnel = func(ctx context.Context, target string) (net.Conn, error) {
 			return dialViaHTTPProxy(ctx, u, target)
 		}
@@ -184,11 +186,43 @@ func (b *Bridge) servePlain(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, resp.Body)
 }
 
+// upstreamRoots overrides the trusted roots in tests; nil means the system's.
+var upstreamRoots *x509.CertPool
+
+func upstreamTLS(serverName string) *tls.Config {
+	return &tls.Config{ServerName: serverName, RootCAs: upstreamRoots}
+}
+
+// dialUpstream connects to the proxy itself. An https:// proxy expects TLS from
+// the first byte, before CONNECT — and the handshake also has to verify the
+// proxy's certificate before the credentials are sent to it.
+func dialUpstream(ctx context.Context, proxyURL *url.URL) (net.Conn, error) {
+	secure := strings.EqualFold(proxyURL.Scheme, "https")
+	addr := proxyURL.Host
+	if proxyURL.Port() == "" {
+		port := "80"
+		if secure {
+			port = "443"
+		}
+		addr = net.JoinHostPort(proxyURL.Hostname(), port)
+	}
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "tcp", addr)
+	if err != nil || !secure {
+		return conn, err
+	}
+	tc := tls.Client(conn, upstreamTLS(proxyURL.Hostname()))
+	if err := tc.HandshakeContext(ctx); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("TLS to upstream proxy: %w", err)
+	}
+	return tc, nil
+}
+
 // dialViaHTTPProxy performs an RFC 7231 CONNECT handshake against an upstream
 // HTTP proxy, carrying credentials in Proxy-Authorization.
 func dialViaHTTPProxy(ctx context.Context, proxyURL *url.URL, target string) (net.Conn, error) {
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "tcp", proxyURL.Host)
+	conn, err := dialUpstream(ctx, proxyURL)
 	if err != nil {
 		return nil, err
 	}

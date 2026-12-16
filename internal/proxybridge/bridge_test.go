@@ -2,6 +2,7 @@ package proxybridge
 
 import (
 	"bufio"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -26,9 +27,27 @@ const (
 // exactly the contract Chromium would otherwise need to satisfy itself.
 func fakeUpstream(t *testing.T, gotAuth *atomic.Bool) *httptest.Server {
 	t.Helper()
+	srv := httptest.NewServer(upstreamHandler(gotAuth))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// fakeTLSUpstream is the same proxy reached over TLS, i.e. an https:// proxy.
+// The bridge is made to trust its self-signed certificate for this test.
+func fakeTLSUpstream(t *testing.T, gotAuth *atomic.Bool) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewTLSServer(upstreamHandler(gotAuth))
+	t.Cleanup(srv.Close)
+	upstreamRoots = x509.NewCertPool()
+	upstreamRoots.AddCert(srv.Certificate())
+	t.Cleanup(func() { upstreamRoots = nil })
+	return srv
+}
+
+func upstreamHandler(gotAuth *atomic.Bool) http.Handler {
 	want := "Basic " + base64.StdEncoding.EncodeToString([]byte(testUser+":"+testPass))
 
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Proxy-Authorization") != want {
 			w.Header().Set("Proxy-Authenticate", `Basic realm="test"`)
 			http.Error(w, "bad credentials", http.StatusProxyAuthRequired)
@@ -69,10 +88,6 @@ func fakeUpstream(t *testing.T, gotAuth *atomic.Bool) *httptest.Server {
 		w.WriteHeader(resp.StatusCode)
 		_, _ = io.Copy(w, resp.Body)
 	})
-
-	srv := httptest.NewServer(handler)
-	t.Cleanup(srv.Close)
-	return srv
 }
 
 // upstreamURLWithCreds builds "http://user:pass@host:port" from a test server.
@@ -206,5 +221,85 @@ func TestStartRejectsUnsupportedScheme(t *testing.T) {
 	_, err := Start("quic://user:pass@127.0.0.1:443")
 	if err == nil || errors.Is(err, ErrNoAuthNeeded) {
 		t.Fatalf("Start with unsupported scheme error = %v, want a real failure", err)
+	}
+}
+
+// An HTTPS site through an https:// proxy that needs a password: the exact
+// combination that failed, because CONNECT went out in plaintext to a TLS port.
+func TestBridgeTunnelsThroughHTTPSProxy(t *testing.T) {
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "hello over https")
+	}))
+	defer origin.Close()
+
+	var gotAuth atomic.Bool
+	upstream := fakeTLSUpstream(t, &gotAuth)
+
+	b, err := Start(upstreamURLWithCreds(upstream))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer b.Close()
+
+	client := origin.Client()
+	bridgeURL, _ := url.Parse(b.Addr())
+	client.Transport.(*http.Transport).Proxy = http.ProxyURL(bridgeURL)
+	client.Timeout = 5 * time.Second
+
+	resp, err := client.Get(origin.URL)
+	if err != nil {
+		t.Fatalf("GET https site through https proxy: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if string(body) != "hello over https" {
+		t.Fatalf("status %d body %q", resp.StatusCode, body)
+	}
+	if !gotAuth.Load() {
+		t.Fatal("upstream never saw valid credentials")
+	}
+}
+
+func TestBridgeForwardsPlainHTTPThroughHTTPSProxy(t *testing.T) {
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "hello over http")
+	}))
+	defer origin.Close()
+	var gotAuth atomic.Bool
+	b, err := Start(upstreamURLWithCreds(fakeTLSUpstream(t, &gotAuth)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	bridgeURL, _ := url.Parse(b.Addr())
+	client := &http.Client{
+		Transport: &http.Transport{Proxy: http.ProxyURL(bridgeURL)}, Timeout: 5 * time.Second,
+	}
+	resp, err := client.Get(origin.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if body, _ := io.ReadAll(resp.Body); string(body) != "hello over http" || !gotAuth.Load() {
+		t.Fatalf("status %d body %q auth %v", resp.StatusCode, body, gotAuth.Load())
+	}
+}
+
+// A proxy whose certificate does not verify must never receive the password.
+func TestBridgeRefusesUntrustedHTTPSProxy(t *testing.T) {
+	var gotAuth atomic.Bool
+	upstream := fakeTLSUpstream(t, &gotAuth)
+	upstreamRoots = x509.NewCertPool() // trusts nothing
+	b, err := Start(upstreamURLWithCreds(upstream))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	if conn, err := b.dialTunnel(t.Context(), "example.com:443"); err == nil {
+		conn.Close()
+		t.Fatal("tunnel opened through a proxy with an untrusted certificate")
+	}
+	if gotAuth.Load() {
+		t.Fatal("credentials were sent to an unverified proxy")
 	}
 }
