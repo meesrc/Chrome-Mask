@@ -56,7 +56,7 @@ export namespace browser {
 	}
 	export class KernelChoice {
 	    path: string;
-	    label: string;
+	    kind: string;
 	    version: string;
 	    caps: Caps;
 	    present: boolean;
@@ -69,7 +69,7 @@ export namespace browser {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.path = source["path"];
-	        this.label = source["label"];
+	        this.kind = source["kind"];
 	        this.version = source["version"];
 	        this.caps = this.convertValues(source["caps"], Caps);
 	        this.present = source["present"];
