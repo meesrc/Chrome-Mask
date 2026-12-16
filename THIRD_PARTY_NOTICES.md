@@ -124,7 +124,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## chrome-mask.exe 内含的组件 / Compiled into chrome-mask.exe
 
-### Go 1.26.5
+### Go 1.26.12
 
 ```text
 Copyright 2009 The Go Authors.
@@ -1056,7 +1056,7 @@ Apache License
    limitations under the License.
 ```
 
-### golang.org/x/net v0.35.0 — LICENSE
+### golang.org/x/net v0.65.0 — LICENSE
 
 ```text
 Copyright 2009 The Go Authors.
@@ -1088,7 +1088,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### golang.org/x/net v0.35.0 — PATENTS
+### golang.org/x/net v0.65.0 — PATENTS
 
 ```text
 Additional IP Rights Grant (Patents)
@@ -1115,7 +1115,7 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 ```
 
-### golang.org/x/sys v0.42.0 — LICENSE
+### golang.org/x/sys v0.51.0 — LICENSE
 
 ```text
 Copyright 2009 The Go Authors.
@@ -1147,7 +1147,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### golang.org/x/sys v0.42.0 — PATENTS
+### golang.org/x/sys v0.51.0 — PATENTS
 
 ```text
 Additional IP Rights Grant (Patents)
@@ -1174,7 +1174,7 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 ```
 
-### golang.org/x/text v0.22.0 — LICENSE
+### golang.org/x/text v0.45.0 — LICENSE
 
 ```text
 Copyright 2009 The Go Authors.
@@ -1206,7 +1206,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### golang.org/x/text v0.22.0 — PATENTS
+### golang.org/x/text v0.45.0 — PATENTS
 
 ```text
 Additional IP Rights Grant (Patents)
