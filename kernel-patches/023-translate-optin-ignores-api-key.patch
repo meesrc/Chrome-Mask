@@ -1,0 +1,47 @@
+--- a/components/translate/core/browser/translate_manager.cc
++++ b/components/translate/core/browser/translate_manager.cc
+@@ -58,6 +58,24 @@
+ 
+ namespace {
+ 
++// True when the user asked for translation explicitly with
++// --translate-script-url. This build has no Google API keys (google_api_key=""
++// in flags.gn), so every HasAPIKeyConfigured() check would otherwise fail
++// forever and translation could never be offered no matter what else is set.
++//
++// Must only ever be CALLED, never used to initialize a global: static
++// initializers run before base::CommandLine::Init() and ForCurrentProcess()
++// DCHECKs there, which takes the whole DLL down at load time.
++bool TranslateOptedInOnCommandLine() {
++  return base::CommandLine::ForCurrentProcess()->HasSwitch(
++      translate::switches::kTranslateScriptURL);
++}
++
++}  // namespace
++
++
++namespace {
++
+ // Callbacks for translate errors.
+ TranslateManager::TranslateErrorCallbackList* g_error_callback_list_ = nullptr;
+ 
+@@ -174,7 +192,8 @@
+   }
+ 
+   if (!ignore_missing_key_for_testing_ &&
+-      !::google_apis::HasAPIKeyConfigured()) {
++      !::google_apis::HasAPIKeyConfigured() &&
++      !TranslateOptedInOnCommandLine()) {
+     if (!menu_logging) {
+       return false;
+     }
+@@ -696,7 +715,8 @@
+ bool TranslateManager::IsAvailable(const TranslatePrefs* prefs) {
+   // These conditions mirror the conditions in InitiateTranslation.
+   return (ignore_missing_key_for_testing_ ||
+-          ::google_apis::HasAPIKeyConfigured()) &&
++          ::google_apis::HasAPIKeyConfigured() ||
++          TranslateOptedInOnCommandLine()) &&
+          prefs->IsOfferTranslateEnabled();
+ }
+ 

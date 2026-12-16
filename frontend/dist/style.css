@@ -1,0 +1,782 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #0b1221;
+  --bg-grad: radial-gradient(ellipse at top left, #142148 0%, #0b1221 55%, #080d18 100%);
+  --sidebar-bg: rgba(15, 23, 42, 0.75);
+  --panel: rgba(30, 41, 59, 0.55);
+  --border: rgba(71, 85, 105, 0.4);
+  --border-soft: rgba(71, 85, 105, 0.25);
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --dim: #64748b;
+  --brand: #3b82f6;
+  --brand-hi: #2563eb;
+  --brand-soft: rgba(59, 130, 246, 0.12);
+  --success: #10b981;
+  --danger: #dc2626;
+  --radius: 12px;
+  --radius-lg: 16px;
+  /* Tells the engine every native control here is dark: without it the OS draws
+     select popups, spinners and scrollbars in light mode against this theme. */
+  color-scheme: dark;
+}
+
+html, body { height: 100%; overflow: hidden; }
+body {
+  font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  background: var(--bg-grad);
+  color: var(--text);
+  display: flex;
+}
+
+/* ---------- SIDEBAR ---------- */
+.sidebar {
+  width: 220px; flex-shrink: 0;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--border);
+  backdrop-filter: blur(16px);
+  display: flex; flex-direction: column;
+  padding: 20px 14px;
+}
+.logo {
+  display: flex; align-items: center; gap: 12px;
+  padding: 6px 8px 20px; margin-bottom: 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.logo-icon {
+  position: relative;
+  width: 36px; height: 36px; border-radius: 10px;
+  background: linear-gradient(150deg, rgba(51, 65, 85, 0.8), rgba(15, 23, 42, 0.95));
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+.logo-icon svg { width: 20px; height: 20px; color: #cbd5e1; }
+.logo-icon::after {
+  content: ""; position: absolute;
+  right: 4px; top: 4px; width: 7px; height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.75), 0 0 0 2px rgba(15, 23, 42, 0.95);
+}
+.logo-name { font-size: 15px; font-weight: 600; letter-spacing: -0.2px; }
+.logo-sub  { font-size: 10.5px; color: var(--muted); letter-spacing: 0.4px; }
+
+.nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.nav-item {
+  display: flex; align-items: center; gap: 11px;
+  padding: 10px 12px; border-radius: 10px;
+  color: var(--muted); font-size: 13.5px; font-weight: 500;
+  cursor: pointer; user-select: none;
+  transition: background 0.15s, color 0.15s;
+}
+.nav-item:hover { background: rgba(71, 85, 105, 0.22); color: var(--text); }
+.nav-item.active { background: var(--brand-soft); color: #93c5fd; box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.3); }
+.nav-ico {
+  width: 20px; height: 20px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.nav-ico svg { width: 18px; height: 18px; stroke-width: 1.75; }
+.nav-badge {
+  margin-left: auto; font-size: 10.5px; font-weight: 600;
+  background: rgba(71, 85, 105, 0.5); color: var(--text);
+  padding: 2px 8px; border-radius: 999px; min-width: 18px; text-align: center;
+}
+/* A count of zero blanks the text but leaves the element, and its background
+   plus min-width then render as a stray dash next to the nav label. Collapse it
+   when there is nothing to show. */
+.nav-badge:empty { display: none; }
+.nav-item.active .nav-badge { background: rgba(59, 130, 246, 0.4); color: white; }
+
+.sidebar-foot {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+  font-size: 11.5px; color: var(--muted);
+}
+.stat-mini { padding: 4px 8px; }
+.stat-mini b { color: var(--text); font-weight: 600; }
+
+.lang-select {
+  width: 100%;
+  padding: 7px 28px 7px 10px;   /* room for the shared chevron */
+  font-size: 12px;
+  margin-bottom: 8px;
+  /* background-color only: a shorthand here would drop the chevron image that
+     the `select` rule paints. */
+  background-color: rgba(15, 23, 42, 0.7);
+  background-position: right 9px center;
+  background-size: 12px 12px;
+  border-color: var(--border-soft);
+}
+
+/* ---------- MAIN ---------- */
+.main {
+  flex: 1; overflow-y: auto;
+  padding: 24px 32px 48px;
+}
+.page { display: none; animation: pageIn 0.2s ease; }
+.page.active { display: block; }
+@keyframes pageIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+.page-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 18px;
+}
+.page-head h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.3px; }
+.page-actions { display: flex; gap: 8px; align-items: center; }
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+}
+/* Scroll horizontally instead of clipping: with overflow:hidden the rightmost
+   「操作」column was cut off and unreachable on narrower windows. min-width keeps
+   the columns from collapsing and gives a scroll target when space is tight. */
+.table-card { overflow-x: auto; overflow-y: hidden; }
+.table-card table { min-width: 880px; }
+.form-card { padding: 22px 24px; }
+.form-card.compact { padding: 18px 22px; }
+.form-card + .form-card { margin-top: 14px; }
+.form-section { margin-bottom: 22px; }
+.form-section:last-of-type { margin-bottom: 0; }
+.form-section h3 {
+  font-size: 12px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.8px; color: var(--muted);
+  margin-bottom: 12px;
+  padding-bottom: 8px; border-bottom: 1px solid var(--border-soft);
+}
+.form-card h3:first-of-type { margin-top: 0; }
+.form-actions {
+  display: flex; gap: 10px; justify-content: flex-end;
+  margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border-soft);
+}
+.form-hint {
+  margin-top: 14px; padding: 12px 14px;
+  background: rgba(59, 130, 246, 0.06);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  border-radius: 10px;
+  font-size: 12px; color: var(--muted); line-height: 1.6;
+}
+.form-hint b { color: #93c5fd; }
+
+/* ---------- Create page 2-col layout + preview card ---------- */
+/* stretch, not start: the preview column is shorter than the form column, and
+   letting it size to its own content left the two cards ending at different
+   heights. The preview card is a flex column so the hint sinks to its bottom
+   edge instead of floating in the middle of the extra space. */
+.create-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+  align-items: stretch;
+}
+@media (max-width: 1200px) {
+  .create-layout { grid-template-columns: 1fr; }
+}
+
+.preview-card {
+  display: flex; flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+}
+.preview-card h3 {
+  font-size: 12px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.8px; color: var(--muted);
+  margin-bottom: 12px; padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-soft);
+}
+/* flex:1 absorbs the card's extra height, so the hint sits at the bottom edge
+   while keeping its normal gap from the last row (a margin-top:auto on the
+   hint would collapse that gap in the stacked single-column layout). */
+.preview-body { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.preview-row {
+  display: flex; padding: 7px 0;
+  border-bottom: 1px solid var(--border-soft);
+  gap: 12px;
+}
+.preview-row:last-child { border-bottom: 0; }
+.preview-label {
+  color: var(--muted); font-size: 10.5px;
+  text-transform: uppercase; letter-spacing: 0.5px;
+  width: 80px; flex-shrink: 0; padding-top: 2px;
+}
+.preview-value { font-size: 12.5px; word-break: break-word; flex: 1; line-height: 1.5; }
+.preview-value.mono { font-size: 11px; font-family: ui-monospace, Consolas, monospace; color: var(--muted); }
+.preview-hint {
+  margin-top: 14px; padding: 10px 12px;
+  background: rgba(59, 130, 246, 0.06);
+  border: 1px solid rgba(59, 130, 246, 0.18);
+  border-radius: 10px;
+  font-size: 11.5px; color: var(--muted); line-height: 1.55;
+}
+.preview-hint b { color: #93c5fd; }
+
+/* ---------- Tabs inside a page ---------- */
+.tabs {
+  display: flex; gap: 2px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.tab {
+  background: transparent; color: var(--muted);
+  padding: 10px 20px;
+  border: 0; border-radius: 10px 10px 0 0;
+  font-size: 13px; font-weight: 500;
+  cursor: pointer; box-shadow: none;
+  transition: background 0.12s, color 0.12s;
+}
+.tab:hover { background: rgba(71, 85, 105, 0.22); color: var(--text); transform: none; }
+.tab.active {
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-bottom-color: transparent;
+  margin-bottom: -1px;
+}
+.tab-pane { display: none; }
+.tab-pane.active { display: block; animation: pageIn 0.15s ease; }
+
+.bulk-hint {
+  margin-top: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.4);
+}
+.bulk-hint-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 12px;
+  background: rgba(15, 23, 42, 0.5);
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 11.5px; color: var(--muted);
+}
+.bulk-hint pre {
+  margin: 0; padding: 12px 14px;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 11.5px; line-height: 1.65;
+  color: var(--muted);
+  white-space: pre-wrap; word-break: break-all;
+  user-select: text;
+}
+.bulk-hint pre::selection { background: rgba(59, 130, 246, 0.35); color: var(--text); }
+
+/* Fingerprint-settings tab grouped layout */
+.fp-group { margin-bottom: 22px; }
+.fp-group:last-child { margin-bottom: 0; }
+.fp-group-title {
+  font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.8px; color: var(--muted);
+  margin-bottom: 12px; padding-bottom: 7px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.field-hint {
+  font-size: 11px; color: var(--dim); margin-top: 4px;
+  line-height: 1.45;
+}
+/* Fires on a specific value the user picked (a version that contradicts the
+   kernel, a resolution the display can't hold), unlike .field-hint which is
+   always-true guidance. Louder than a hint, but still not an error. */
+.field-warn {
+  font-size: 11px; line-height: 1.45; margin-top: 4px;
+  padding: 6px 8px; border-radius: 6px;
+  color: #f7c948; background: rgba(247, 201, 72, 0.09);
+  border: 1px solid rgba(247, 201, 72, 0.28);
+}
+.field-warn[hidden] { display: none; }
+
+.with-unlock { display: flex; gap: 6px; align-items: stretch; }
+.with-unlock > input, .with-unlock > select { flex: 1; }
+
+/* ---------- Checkbox rows in forms ---------- */
+/* The label wraps the box so the text is a click target too; the surrounding
+   .form-grid expects a block child, hence the wrapper row. */
+.check-row { display: block; }
+.check-label {
+  display: inline-flex; align-items: center; gap: 8px;
+  cursor: pointer; user-select: none;
+  font-size: 13px; color: var(--text);
+  text-transform: none; letter-spacing: normal; margin-bottom: 0;
+}
+.check-label input[type="checkbox"] { width: 15px; height: 15px; cursor: pointer; flex: none; }
+.check-row .field-hint { margin-top: 6px; }
+
+/* The "what is encrypted" note under the access-password switch. Boxed so it
+   reads as reference material attached to that switch rather than as more
+   hint text about it. */
+.scope-note {
+  margin-top: 10px; padding: 11px 13px;
+  background: rgba(59, 130, 246, 0.06);
+  border: 1px solid rgba(59, 130, 246, 0.18);
+  border-radius: 10px;
+}
+.scope-title {
+  font-size: 11px; font-weight: 600; letter-spacing: 0.6px;
+  text-transform: uppercase; color: #93c5fd; margin-bottom: 5px;
+}
+.scope-note .field-hint { margin-top: 0; line-height: 1.6; }
+
+/* ---------- Inline icons ---------- */
+/* Stroke SVGs sized to the text they sit next to, inheriting its color, so
+   icons stay monochrome with the theme instead of reading as emoji stickers. */
+.ico { width: 1em; height: 1em; flex: none; vertical-align: -0.13em; }
+.with-ico { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ---------- Derived (kernel-decided) fields ---------- */
+/* Rendered as a collapsed read-only list instead of a screenful of disabled
+   inputs — half of FP_GROUPS is kernel-decided, and locked controls that look
+   editable are worse than an honest list. */
+.fp-derived {
+  margin-top: 18px; border: 1px dashed var(--border-soft);
+  border-radius: var(--radius); background: rgba(15, 23, 42, 0.35);
+}
+.fp-derived > summary {
+  display: flex; align-items: center; gap: 7px;
+  padding: 11px 14px; cursor: pointer; user-select: none;
+  font-size: 11.5px; color: var(--muted); letter-spacing: 0.3px;
+}
+.fp-derived > summary::-webkit-details-marker { display: none; }
+.fp-derived > summary::after {
+  content: "▾"; margin-left: auto; font-size: 10px; color: var(--dim);
+  transition: transform 0.15s;
+}
+.fp-derived[open] > summary::after { transform: rotate(180deg); }
+.fp-derived > summary:hover { color: var(--text); }
+.derived-note {
+  padding: 0 14px 10px; font-size: 11px; color: var(--dim); line-height: 1.5;
+}
+.derived-list {
+  padding: 0 14px 12px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 2px 18px;
+}
+.derived-row {
+  display: flex; justify-content: space-between; gap: 12px;
+  padding: 5px 0; border-bottom: 1px solid rgba(71, 85, 105, 0.14);
+  font-size: 11.5px; min-width: 0;
+}
+.derived-key { color: var(--dim); white-space: nowrap; }
+.derived-val {
+  color: var(--muted); text-align: right;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+}
+/* A source label, not a value — set apart so it doesn't read as the number the
+   browser will report. */
+.derived-val.from-src { font-style: italic; opacity: 0.7; }
+.unlock-btn { flex-shrink: 0; white-space: nowrap; font-size: 11px; padding: 0 10px; }
+
+input[readonly], select[readonly] {
+  /* background-color, not the shorthand — see the note on input/select above. */
+  background-color: rgba(15, 23, 42, 0.35);
+  color: var(--muted);
+  cursor: default;
+}
+
+.create-actions-bar {
+  display: flex; gap: 10px; justify-content: flex-end;
+  margin-top: 18px; padding: 14px 18px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  backdrop-filter: blur(10px);
+}
+
+/* ---------- Buttons / Inputs ---------- */
+/* Buttons are flat: no resting drop shadow, no glow or lift on hover. The old
+   rules grew a coloured 16px shadow and nudged the button up 1px, which read as
+   a halo following the cursor and made a row of action buttons jitter as the
+   pointer crossed them. Hover is one background step lighter, press is one step
+   darker — the whole state story, and it costs no layout. */
+button {
+  color: white; border: 0; cursor: pointer;
+  padding: 9px 18px; border-radius: 10px;
+  font-size: 13px; font-weight: 500;
+  box-shadow: none;
+  transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+}
+button.small { padding: 6px 12px; font-size: 12px; border-radius: 8px; }
+button.primary { background: var(--brand-hi); }
+button.primary:hover:not(:disabled) { background: #3b82f6; }
+button.primary:active:not(:disabled) { background: #1d4ed8; }
+button.secondary { background: #334155; }
+button.secondary:hover:not(:disabled) { background: #415068; }
+button.secondary:active:not(:disabled) { background: #2a3648; }
+button.danger { background: var(--danger); }
+button.danger:hover:not(:disabled) { background: #ef4444; }
+button.danger:active:not(:disabled) { background: #b91c1c; }
+button.ghost { background: transparent; color: var(--muted); padding: 8px 14px; }
+button.ghost:hover:not(:disabled) { background: rgba(71, 85, 105, 0.28); color: var(--text); }
+button.ghost:active:not(:disabled) { background: rgba(71, 85, 105, 0.4); }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+/* Keyboard focus still needs a visible ring — it is the one case where a
+   halo carries information. Mouse users never see it (:focus-visible). */
+button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+input, select, textarea {
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 10px 14px; border-radius: 10px; font-size: 13px;
+  width: 100%;
+  font-family: inherit;
+  /* background-COLOR, never the `background` shorthand: transitioning the
+     shorthand animates background-position too, which made the select chevron
+     slide in from the top-left corner every time the control lost focus. */
+  transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
+}
+/* Optical centring. With symmetric padding the glyphs land ~1px below the
+   box's true centre — the line box is centred, but the font's ascent/descent
+   are not symmetric around it, so the visible letters sit low. Measured on a
+   2x render: text centre was +2px against the box centre for every control.
+   One pixel off the bottom padding puts the text on the centre line, which also
+   lines the select's chevron (positioned at box centre) up with its text. */
+input:not([type=checkbox]), select { padding-top: 9px; padding-bottom: 11px; }
+
+/* ---------- Select ---------- */
+/* The native control brought its own arrow and light popup, which read as a
+   different app dropped into the window. appearance:none removes the arrow so a
+   themed chevron can take its place; the popup list itself is drawn by the OS
+   and only follows `color-scheme` (set on :root). */
+select {
+  appearance: none; -webkit-appearance: none; -moz-appearance: none;
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 13px 13px;
+  cursor: pointer;
+}
+select:hover:not(:disabled) { border-color: rgba(100, 116, 139, 0.6); }
+select:disabled {
+  cursor: default; opacity: 0.7;
+  background-image: none;   /* no affordance where there is no interaction */
+}
+/* Popup rows: honoured on Windows Chromium, harmless elsewhere. */
+select option { background: #16203a; color: var(--text); }
+input:focus, select:focus, textarea:focus {
+  /* background-color only — the shorthand would reset background-image and
+     wipe the select's chevron the moment the control is focused. Same trap the
+     .lang-select rule already documents. */
+  outline: none; border-color: var(--brand); background-color: rgba(15, 23, 42, 0.85);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16);
+}
+input::placeholder, textarea::placeholder { color: var(--dim); }
+input[type=checkbox] {
+  width: 16px; height: 16px; accent-color: var(--brand); cursor: pointer;
+  vertical-align: middle;
+}
+/* In the table a checkbox is the cell's only content, so take it out of the
+   text flow entirely: as a block it is centred by the cell's own
+   vertical-align, with none of the baseline maths. Measured: `baseline` put it
+   1.6px above the row centre and `vertical-align: middle` overshot to 1.6px
+   below — `middle` aligns to the baseline plus half an x-height, not to the
+   line box centre. Scoped to cells because .check-label is a flex row, where a
+   block child with auto margins would shove its label away. */
+th > input[type=checkbox], td > input[type=checkbox] { display: block; margin: 0 auto; }
+textarea { resize: vertical; font-family: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace; font-size: 12px; line-height: 1.55; }
+
+/* ---------- Tables ---------- */
+table { width: 100%; border-collapse: separate; border-spacing: 0; }
+th, td {
+  padding: 13px 14px; text-align: left;
+  border-bottom: 1px solid var(--border-soft); font-size: 13px;
+  vertical-align: middle;
+}
+tr:last-child td { border-bottom: 0; }
+th {
+  background: rgba(15, 23, 42, 0.5); font-weight: 600; color: var(--muted);
+  text-transform: uppercase; font-size: 10.5px; letter-spacing: 0.6px;
+}
+tr { transition: background 0.12s; }
+tbody tr:hover { background: rgba(51, 65, 85, 0.3); }
+tbody tr.selected { background: rgba(37, 99, 235, 0.12); }
+
+/* Percentage-sized columns (proxy list): fixed layout makes the header widths
+   stick regardless of content, and an overflowing cell (a long proxy URL)
+   truncates with an ellipsis instead of squeezing the other columns into
+   wrapping. Full values stay reachable via each cell's title tooltip. */
+table.fixed-cols { table-layout: fixed; }
+table.fixed-cols td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.fixed-cols td.actions { overflow: visible; }
+table.fixed-cols .actions { flex-wrap: nowrap; }
+
+/* Drag-to-reorder: the dragged row dims; the drop slot is a brand-colored
+   edge on the row under the cursor (top = insert above, bottom = below). */
+tbody tr.dragging { opacity: 0.4; }
+tbody tr.drop-above td { box-shadow: inset 0 2px 0 0 var(--brand); }
+tbody tr.drop-below td { box-shadow: inset 0 -2px 0 0 var(--brand); }
+
+/* Cross-group drop: the whole target section lights up, because the drop means
+   "join this group", not "insert at this line". */
+tbody tr.drop-into td {
+  background: rgba(59, 130, 246, 0.18);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.55);
+}
+/* Only present while a grouped row is being dragged: the way out of a group
+   when the table has no ungrouped row to drop beside. */
+tbody tr.ungroup-zone td {
+  padding: 11px 16px; text-align: center;
+  font-size: 12px; color: var(--muted);
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px dashed rgba(100, 116, 139, 0.55);
+  user-select: none;
+}
+
+tbody tr.group-header td {
+  background: rgba(15, 23, 42, 0.55);
+  font-size: 14px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  padding: 20px 16px;
+}
+tbody tr.group-header td:hover { background: rgba(15, 23, 42, 0.75); color: var(--text); }
+tbody tr.group-header strong { color: var(--text); font-weight: 600; }
+.group-chev { display: inline-block; width: 14px; font-size: 9px; color: var(--brand); margin-right: 8px; }
+.group-count { margin-left: 10px; color: var(--dim); font-size: 11px; font-weight: 400; }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.actions button { padding: 5px 11px; font-size: 12px; border-radius: 8px; }
+
+.tag {
+  display: inline-block; padding: 2px 10px;
+  background: rgba(51, 65, 85, 0.7);
+  border: 1px solid var(--border);
+  border-radius: 999px; font-size: 10.5px; font-weight: 500; margin-right: 4px;
+}
+.tag.ok  { background: rgba(16, 185, 129, 0.2); border-color: rgba(16, 185, 129, 0.5); color: #6ee7b7; }
+.tag.err { background: rgba(220, 38, 38, 0.15); border-color: rgba(220, 38, 38, 0.4); color: #fca5a5; }
+.tag.dim { background: rgba(71, 85, 105, 0.3); color: var(--muted); border-color: var(--border-soft); }
+
+.status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.status-dot.on { background: #10b981; box-shadow: 0 0 8px rgba(16, 185, 129, 0.8); }
+.status-dot.off { background: #475569; }
+
+.empty { text-align: center; padding: 56px; color: var(--dim); font-size: 13px; }
+.hint { font-size: 11.5px; color: var(--muted); margin-top: 6px; min-height: 14px; }
+/* Locked to one line. These share layout with fields below them, so their
+   height sets the row height: letting text appear or a long error wrap pushed
+   everything below down and back as the content changed. The full string
+   stays reachable through the title attribute set alongside it. */
+#proxyTestOut, #createProxyTestOut {
+  height: 15px; line-height: 15px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hint.ok { color: #6ee7b7; }
+.hint.err { color: #fca5a5; }
+
+/* ---------- Row context menu ---------- */
+/* Replaced the batch bar: that sat above the table and shifted every row down
+   the moment anything was selected, so the list jumped under the cursor. This
+   is fixed-positioned and costs no layout. */
+.ctx-menu {
+  position: fixed; z-index: 150; display: none;
+  min-width: 168px; padding: 6px;
+  /* Opaque on purpose: --panel is translucent, which would let the table rows
+     show through a menu that floats directly over them. */
+  background: #16203a;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+.ctx-menu.open { display: block; }
+.ctx-head {
+  padding: 6px 10px 8px; font-size: 11px; color: var(--dim);
+  border-bottom: 1px solid var(--border); margin-bottom: 4px;
+}
+.ctx-item {
+  display: block; width: 100%; text-align: left;
+  padding: 8px 10px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text);
+  font-size: 12.5px; cursor: pointer;
+}
+.ctx-item:hover { background: rgba(51, 65, 85, 0.55); }
+/* button.danger paints a solid red button; inside a menu it has to read as a
+   row, so the fill, shadow and hover-lift are all cancelled here. */
+.ctx-item.danger { color: #fca5a5; background: transparent; box-shadow: none; }
+.ctx-item.danger:hover { background: rgba(220, 38, 38, 0.18); transform: none; }
+.ctx-sep { height: 1px; background: var(--border); margin: 4px 0; }
+
+/* ---------- Startup lock screen ---------- */
+/* Covers everything, including the sidebar: while locked the Go side hasn't even
+   opened the data stores, so there is nothing behind it to show. */
+.lock-screen {
+  position: fixed; inset: 0; z-index: 200;
+  display: none; align-items: center; justify-content: center;
+  background: var(--bg-grad);
+}
+.lock-screen.open { display: flex; }
+.lock-box {
+  width: 340px; padding: 30px 28px 26px;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  background: linear-gradient(180deg, #1c2740, #141d31);
+  border: 1px solid rgba(100, 116, 139, 0.35);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 1px 0 rgba(255,255,255,0.05) inset, 0 24px 64px rgba(0,0,0,0.55);
+  animation: popIn 0.2s cubic-bezier(.2,.9,.3,1.2);
+}
+.lock-logo {
+  width: 42px; height: 42px; display: grid; place-items: center;
+  border-radius: 12px; color: var(--brand);
+  background: var(--brand-soft); border: 1px solid rgba(59,130,246,0.3);
+}
+.lock-logo svg { width: 22px; height: 22px; }
+.lock-title { font-size: 16px; font-weight: 600; margin-top: 2px; }
+.lock-sub { font-size: 12px; color: var(--muted); margin-bottom: 6px; text-align: center; }
+.lock-box input { width: 100%; text-align: center; letter-spacing: 2px; }
+.lock-box button { width: 100%; margin-top: 4px; }
+.lock-box .hint { min-height: 16px; text-align: center; }
+
+/* ---------- Modals ---------- */
+.modal-backdrop {
+  position: fixed; inset: 0;
+  background: rgba(2, 6, 23, 0.7);
+  backdrop-filter: blur(7px);
+  /* The BACKDROP is the scroll container, not the modal. The edit modal with the
+     full fingerprint editor is taller than the window, and `align-items: center`
+     on a child taller than its container clips it at BOTH ends — the title and
+     the 保存/取消 footer become unreachable. */
+  display: none; align-items: flex-start; justify-content: center; z-index: 100;
+  overflow-y: auto; padding: 28px 24px;
+  animation: fadeIn 0.15s ease;
+}
+.modal-backdrop.open { display: flex; }
+@keyframes fadeIn { from { opacity: 0 } to { opacity: 1 } }
+.modal {
+  /* `margin: auto` is what centers it: auto margins absorb the free space on
+     both axes, so a modal that fits sits dead centre — and one that doesn't
+     simply starts at the top and stays fully scrollable. Doing it this way (and
+     not with align-items: center) is what keeps tall modals reachable. */
+  margin: auto;
+  width: 720px; max-width: 100%;
+  /* Horizontal padding only. The header and footer bands cancel it with
+     negative margins so their separators span the full width, while every other
+     child inherits the inset for free — no per-modal markup needed. */
+  padding: 0 26px 0;
+  background:
+    linear-gradient(180deg, rgba(148, 163, 184, 0.09), rgba(148, 163, 184, 0) 120px),
+    linear-gradient(180deg, #1c2740, #141d31);
+  border: 1px solid rgba(100, 116, 139, 0.35);
+  border-radius: var(--radius-lg);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.05) inset,
+    0 24px 64px rgba(0, 0, 0, 0.55),
+    0 2px 8px rgba(0, 0, 0, 0.4);
+  animation: popIn 0.18s cubic-bezier(.2, .9, .3, 1.2);
+}
+.modal.small { width: 440px; }
+@keyframes popIn { from { opacity: 0; transform: translateY(10px) scale(0.985) } to { opacity: 1; transform: translateY(0) scale(1) } }
+
+/* Header band: bleeds past the modal's horizontal padding so its separator
+   spans the full width. */
+.modal h2 {
+  font-size: 15px; font-weight: 600; letter-spacing: 0.2px;
+  margin: 0 -26px 20px; padding: 17px 26px 14px;
+  border-bottom: 1px solid rgba(100, 116, 139, 0.22);
+  display: flex; align-items: center; gap: 9px;
+}
+/* Brand accent bar, echoing the active nav item. */
+.modal h2::before {
+  content: ""; width: 3px; height: 14px; flex: none;
+  border-radius: 2px; background: var(--brand);
+}
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; }
+.form-grid .full { grid-column: 1 / -1; }
+/* One full-width strip split into equal columns, no wrapping. Used to keep
+   resolution / CPU cores / memory on a single line — they describe the same
+   claimed machine, so reading them together matters more than field width. */
+.form-grid .form-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+  gap: 12px 18px;
+}
+.form-grid .form-row > div { min-width: 0; }
+.form-grid .form-row select, .form-grid .form-row input { width: 100%; }
+/* Grid items default to min-width:auto, i.e. they refuse to shrink below their
+   content. A long single-line hint (the proxy test result) then widened its
+   own column and squeezed the neighbouring one to a stub. Allowing them to
+   shrink is what lets the inner overflow:hidden actually clip. */
+.form-grid > * { min-width: 0; }
+.form-grid label { display: block; font-size: 10.5px; color: var(--muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 500; }
+/* Footer band: same bleed as the header, so the dialog reads as three bands. */
+.modal-actions {
+  display: flex; gap: 10px; justify-content: flex-end;
+  margin: 22px -26px 0; padding: 15px 26px 16px;
+  border-top: 1px solid rgba(100, 116, 139, 0.22);
+  background: rgba(15, 23, 42, 0.35);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+/* ---------- Toasts ---------- */
+/* Bottom-center: notifications hover above the bottom edge, centered, and
+   rise in with a small upward slide. Newest lands closest to the edge. */
+#toasts { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 1000; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.toast {
+  padding: 12px 16px; border-radius: 12px;
+  background: rgba(30, 41, 59, 0.95); border: 1px solid var(--border);
+  color: var(--text); font-size: 13px; min-width: 240px; max-width: 360px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  animation: slideIn 0.2s ease; backdrop-filter: blur(10px);
+}
+.toast.success { border-color: rgba(16, 185, 129, 0.5); }
+.toast.error   { border-color: rgba(239, 68, 68, 0.5); }
+.toast.success::before { content: "✓"; color: #6ee7b7; font-weight: 700; margin-right: 8px; }
+.toast.error::before   { content: "✕"; color: #fca5a5; font-weight: 700; margin-right: 8px; }
+@keyframes slideIn { from { transform: translateY(12px); opacity: 0 } to { transform: translateY(0); opacity: 1 } }
+
+::-webkit-scrollbar { width: 10px; height: 10px }
+::-webkit-scrollbar-track { background: transparent }
+::-webkit-scrollbar-thumb { background: rgba(71, 85, 105, 0.4); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.6); background-clip: padding-box; }
+
+/* Search glyph as a background SVG rather than a 🔍 in the placeholder text:
+   the emoji rendered as a color sticker and got translated per-language. */
+#search {
+  padding-left: 32px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cline x1='21' y1='21' x2='16.65' y2='16.65'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 10px center;
+  background-size: 14px 14px;
+}
+
+/* ---------- FP-Chromium install ---------- */
+.fp-banner {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 50;
+  display: flex; align-items: center; justify-content: center; gap: 14px;
+  padding: 10px 18px; font-size: 13px; font-weight: 500;
+  background: linear-gradient(90deg, rgba(234, 88, 12, 0.95), rgba(217, 119, 6, 0.85));
+  color: #fff7ed; cursor: pointer; user-select: none;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  transition: filter 0.15s ease;
+}
+.fp-banner:hover { filter: brightness(1.08); }
+.fp-banner .fp-banner-btn {
+  padding: 3px 12px; border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28); font-weight: 600; font-size: 12px;
+}
+body.has-fp-banner .sidebar,
+body.has-fp-banner .main { margin-top: 38px; }
+
+.fp-modal-desc {
+  font-size: 13px; line-height: 1.6; color: var(--muted);
+  margin-bottom: 16px;
+}
+#fpProgress { margin: 12px 0 4px; }
+.fp-progress-phase { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.fp-progress-bar {
+  height: 8px; border-radius: 999px;
+  background: rgba(71, 85, 105, 0.4); overflow: hidden;
+}
+.fp-progress-bar > div {
+  height: 100%; width: 0%;
+  background: linear-gradient(90deg, var(--brand-hi), #3b82f6);
+  transition: width 0.25s ease;
+}
+.fp-progress-size { font-size: 11.5px; color: var(--muted); margin-top: 6px; text-align: right; }

@@ -1,0 +1,81 @@
+--- a/components/ungoogled/ungoogled_switches.cc
++++ b/components/ungoogled/ungoogled_switches.cc
+@@ -48,6 +48,11 @@
+ // Specify the location
+ const char kFingerprintLocation[] = "fingerprint-location";
+ 
++// Specify navigator.deviceMemory in GB. Only 2/4/8/16/32 are values a
++// real Chrome can report (see ApproximatedDeviceMemory); anything else
++// falls back to 8.
++const char kFingerprintDeviceMemory[] = "fingerprint-device-memory";
++
+ // Specify the timezone
+ const char kFingerprintTimezone[] = "timezone";
+ 
+--- a/components/ungoogled/ungoogled_switches.h
++++ b/components/ungoogled/ungoogled_switches.h
+@@ -23,6 +23,7 @@
+ COMPONENT_EXPORT(UNGOOGLED) extern const char kFingerprintScreenHeight[];
+ COMPONENT_EXPORT(UNGOOGLED) extern const char kFingerprintDeviceScaleFactor[];
+ COMPONENT_EXPORT(UNGOOGLED) extern const char kFingerprintHardwareConcurrency[];
++COMPONENT_EXPORT(UNGOOGLED) extern const char kFingerprintDeviceMemory[];
+ COMPONENT_EXPORT(UNGOOGLED) extern const char kFingerprintPlatform[];
+ COMPONENT_EXPORT(UNGOOGLED) extern const char kFingerprintPlatformVersion[];
+ COMPONENT_EXPORT(UNGOOGLED) extern const char kFingerprintLocation[];
+--- a/content/browser/renderer_host/render_process_host_impl.cc
++++ b/content/browser/renderer_host/render_process_host_impl.cc
+@@ -3908,6 +3908,7 @@
+       switches::kFingerprintScreenHeight,
+       switches::kFingerprintDeviceScaleFactor,
+       switches::kFingerprintHardwareConcurrency,
++      switches::kFingerprintDeviceMemory,
+       switches::kFingerprintPlatform,
+       switches::kFingerprintPlatformVersion,
+       switches::kFingerprintLocation,
+--- a/third_party/blink/renderer/core/frame/navigator_device_memory.cc
++++ b/third_party/blink/renderer/core/frame/navigator_device_memory.cc
+@@ -4,6 +4,9 @@
+ 
+ #include "third_party/blink/renderer/core/frame/navigator_device_memory.h"
+ 
++#include "base/command_line.h"
++#include "base/strings/string_number_conversions.h"
++#include "components/ungoogled/ungoogled_switches.h"
+ 
+ #include "third_party/blink/public/common/device_memory/approximated_device_memory.h"
+ #include "third_party/blink/public/mojom/use_counter/metrics/web_feature.mojom-shared.h"
+@@ -13,9 +16,32 @@
+ namespace blink {
+ 
+ float NavigatorDeviceMemory::deviceMemory() const {
++  // Upstream hard-codes 8: it hides the host's real RAM but is identical for
++  // every profile, so it correlates them. Read the value from the command line
++  // instead, restricted to what a real Chrome can actually report.
++  const base::CommandLine* command_line =
++      base::CommandLine::ForCurrentProcess();
++  if (command_line->HasSwitch(switches::kFingerprintDeviceMemory)) {
++    int gb = 0;
++    if (base::StringToInt(command_line->GetSwitchValueASCII(
++                              switches::kFingerprintDeviceMemory),
++                          &gb)) {
++      // ApproximatedDeviceMemory rounds physical RAM to a power of two and
++      // clamps it to [2, 32] on desktop, so these are the only values a real
++      // Chrome ever reports. Anything else would itself be a signal.
++      switch (gb) {
++        case 2:
++        case 4:
++        case 8:
++        case 16:
++        case 32:
++          return static_cast<float>(gb);
++        default:
++          break;
++      }
++    }
++  }
+   return 8;
+-  // return ApproximatedDeviceMemory::GetApproximatedDeviceMemory();
+ }
+ 
+-
+ }  // namespace blink

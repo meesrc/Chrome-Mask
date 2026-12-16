@@ -1,0 +1,15 @@
+--- a/chrome/browser/ui/startup/bad_flags_prompt.cc
++++ b/chrome/browser/ui/startup/bad_flags_prompt.cc
+@@ -106,7 +106,11 @@
+ 
+     // These flags change the URLs that handle PII.
+     switches::kGaiaUrl,
+-    translate::switches::kTranslateScriptURL,
++    // Removed: this build REQUIRES --translate-script-url to translate at
++    // all (ungoogled substitutes the built-in URL to an unresolvable
++    // domain), so warning about it would flag the supported configuration
++    // on every single launch.
++    // translate::switches::kTranslateScriptURL,
+ 
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+     // These flags enable extensions running scripts on chrome:// and

@@ -1,0 +1,25 @@
+--- a/chrome/browser/history/top_sites_factory.cc
++++ b/chrome/browser/history/top_sites_factory.cc
+@@ -29,6 +29,7 @@
+ #include "components/prefs/pref_service.h"
+ #include "components/search_engines/template_url_service.h"
+ #include "components/strings/grit/components_strings.h"
++#include "extensions/common/extension_urls.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "url/gurl.h"
+ 
+@@ -75,9 +76,12 @@
+     if (hide_web_store_icon && page.url_id == IDS_WEBSTORE_URL)
+       continue;
+ 
++    GURL url = page.url_id == IDS_WEBSTORE_URL
++                   ? extension_urls::GetNewWebstoreLaunchURL()
++                   : GURL(l10n_util::GetStringUTF8(page.url_id));
+     prepopulated_pages->push_back(history::PrepopulatedPage(
+-        GURL(l10n_util::GetStringUTF8(page.url_id)),
+-        l10n_util::GetStringUTF16(page.title_id), page.favicon_id, page.color));
++        url, l10n_util::GetStringUTF16(page.title_id), page.favicon_id,
++        page.color));
+   }
+ #endif
+ }

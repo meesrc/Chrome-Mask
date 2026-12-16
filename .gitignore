@@ -1,0 +1,38 @@
+# Repo root: only source belongs here. wails build briefly runs main() during
+# bindings generation and leaves these behind (buildwindows.bat clears them).
+/chrome-mask-data/
+/*.exe
+/*.log
+/ghostmask-profiles-*.json
+
+# build/bin is where the app is built AND run, so runtime data lands here.
+# The rest of build/ (appicon, windows manifests) is source and stays tracked.
+/build/bin/chrome-mask.exe
+/build/bin/*.log
+/build/bin/chrome-mask-data/
+
+# Migration bundles carry cookie keys — never commit one.
+*.cmbundle
+
+# Anything host-specific: server addresses, accounts, key locations, local
+# tool permissions. Never commit these.
+*.local.md
+/.claude/settings.local.json
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+
+# Build outputs and runtime data
+/build/bin/
+/build/kernel-dist/
+/build/chrome-mask-data.stash/
+profiles.json
+proxies.json
+settings.json
+user-data/
+*.log
+__pycache__/
+*.pyc

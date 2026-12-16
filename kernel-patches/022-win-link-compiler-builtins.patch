@@ -1,0 +1,15 @@
+--- a/build/config/clang/BUILD.gn
++++ b/build/config/clang/BUILD.gn
+@@ -243,7 +243,11 @@
+ 
+ # Adds a dependency on the Clang runtime library clang_rt.builtins.
+ clang_lib("compiler_builtins") {
+-  if (is_mac) {
++  if (is_win) {
++    # Rust's windows-msvc libcore pulls in the f16 conversion builtins; without
++    # this the runtime library is on the link path but never linked.
++    libname = "builtins"
++  } else if (is_mac) {
+     libname = "osx"
+   } else if (is_ios) {
+     if (target_platform == "iphoneos") {

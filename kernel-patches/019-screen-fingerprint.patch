@@ -1,0 +1,89 @@
+--- a/third_party/blink/renderer/core/frame/screen.cc
++++ b/third_party/blink/renderer/core/frame/screen.cc
+@@ -28,7 +28,12 @@
+ 
+ #include "third_party/blink/renderer/core/frame/screen.h"
+ 
++#include <optional>
++
++#include "base/command_line.h"
+ #include "base/numerics/safe_conversions.h"
++#include "base/strings/string_number_conversions.h"
++#include "components/ungoogled/ungoogled_switches.h"
+ #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom-blink.h"
+ #include "third_party/blink/renderer/core/event_target_names.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+@@ -40,6 +45,45 @@
+ 
+ namespace blink {
+ 
++namespace {
++
++// The screen size requested on the command line, if any.
++//
++// Unlike most surfaces here this is NOT derived from the --fingerprint seed. A
++// seed-invented resolution would be worse than the host's real one: it has to
++// stay consistent with the window the browser actually opens, and only the
++// caller knows that size. Both switches must be present and positive;
++// anything else leaves the real values untouched.
++std::optional<gfx::Rect> FingerprintScreenRect() {
++  const base::CommandLine* command_line =
++      base::CommandLine::ForCurrentProcess();
++  if (!command_line->HasSwitch(switches::kFingerprintScreenWidth) ||
++      !command_line->HasSwitch(switches::kFingerprintScreenHeight)) {
++    return std::nullopt;
++  }
++  int width = 0;
++  int height = 0;
++  if (!base::StringToInt(
++          command_line->GetSwitchValueASCII(switches::kFingerprintScreenWidth),
++          &width) ||
++      !base::StringToInt(
++          command_line->GetSwitchValueASCII(switches::kFingerprintScreenHeight),
++          &height) ||
++      width <= 0 || height <= 0) {
++    return std::nullopt;
++  }
++  return gfx::Rect(width, height);
++}
++
++// Subtracted from the reported height to produce availHeight. A real desktop
++// almost never reports availHeight == height -- something owns that strip. 40px
++// is the Windows 10/11 taskbar at 100% scaling, the single most common value;
++// reporting the two as equal would itself be a signal.
++constexpr int kAvailHeightInset = 40;
++
++}  // namespace
++
++
+ Screen::Screen(LocalDOMWindow* window, int64_t display_id)
+     : ExecutionContextClient(window), display_id_(display_id) {}
+ 
+@@ -100,6 +144,12 @@
+   if (!DomWindow()) {
+     return unknown_color_depth;
+   }
++  // Pinned while spoofing: the host's real depth is identical for every
++  // profile on the machine, and 24 is both the near-universal real value and
++  // what the spec tells a UA to report when it would rather not say.
++  if (FingerprintScreenRect()) {
++    return unknown_color_depth;
++  }
+   return GetScreenInfo().depth == 0
+              ? unknown_color_depth
+              : base::saturated_cast<unsigned>(GetScreenInfo().depth);
+@@ -163,6 +213,14 @@
+ gfx::Rect Screen::GetRect(bool available) const {
+   if (!DomWindow())
+     return gfx::Rect();
++  // Checked after DomWindow() so a detached frame keeps reporting nothing,
++  // exactly as it does unspoofed.
++  if (const std::optional<gfx::Rect> spoofed = FingerprintScreenRect()) {
++    if (!available)
++      return *spoofed;
++    const int avail_height = spoofed->height() - kAvailHeightInset;
++    return gfx::Rect(spoofed->width(), avail_height > 1 ? avail_height : 1);
++  }
+   LocalFrame* frame = DomWindow()->GetFrame();
+   const display::ScreenInfo& screen_info = GetScreenInfo();
+   gfx::Rect rect = available ? screen_info.available_rect : screen_info.rect;

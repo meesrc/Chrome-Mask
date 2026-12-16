@@ -1,0 +1,16 @@
+--- a/components/translate/core/browser/translate_manager.cc
++++ b/components/translate/core/browser/translate_manager.cc
+@@ -866,8 +866,11 @@
+   }
+ 
+   const base::CommandLine& command_line = *base::CommandLine::ForCurrentProcess();
+-  if (!command_line.HasSwitch(translate::switches::kTranslateScriptURL) ||
+-      (!ignore_missing_key_for_testing_ && !::google_apis::HasAPIKeyConfigured())) {
++  // The API-key half of ungoogled's condition is dropped: this build ships no
++  // keys by design (google_api_key="" in flags.gn), so requiring one disables
++  // translation permanently and silently. --translate-script-url stays the
++  // opt-in, which is what makes the feature off by default.
++  if (!command_line.HasSwitch(translate::switches::kTranslateScriptURL)) {
+     // Without an API key, translate won't work, so don't offer to translate in
+     // the first place. Leave kOfferTranslateEnabled on, though, because that
+     // settings syncs and we don't want to turn off translate everywhere else.

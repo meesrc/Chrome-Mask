@@ -1,0 +1,28 @@
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -106,6 +106,7 @@
+ #include "chrome/grit/branded_strings.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "chrome/grit/theme_resources.h"
++#include "components/translate/core/common/translate_switches.h"
+ #include "components/autofill/core/common/autofill_features.h"
+ #include "components/bookmarks/common/bookmark_bar_visibility_state.h"
+ #include "components/bookmarks/common/bookmark_pref_names.h"
+@@ -2123,8 +2124,15 @@
+             lens::features::kLensOverlay));
+   }
+ 
+-  AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_TRANSLATE, IDS_SHOW_TRANSLATE,
+-                                   vector_icons::kGTranslateIcon);
++  // Omit the entry entirely when translation is off. ungoogled gates the whole
++  // feature on --translate-script-url; without it the item is permanently
++  // greyed out, which reads as "broken" rather than "not configured".
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch(
++          translate::switches::kTranslateScriptURL)) {
++    AddItemWithStringIdAndVectorIcon(this, IDC_SHOW_TRANSLATE,
++                                     IDS_SHOW_TRANSLATE,
++                                     vector_icons::kGTranslateIcon);
++  }
+ 
+   CreateFindAndEditSubMenu();
+ 

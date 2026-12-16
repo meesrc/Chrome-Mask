@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>Chrome-Mask</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- FP-Chromium install banner — visible only until install completes -->
+<div id="fpBanner" class="fp-banner" style="display:none" onclick="openFpInstall()">
+  <!-- Icons are inline stroke SVGs (currentColor), matching the sidebar. They sit
+       beside the i18n span rather than inside it: I18N.apply() overwrites
+       textContent, which would wipe any markup nested in the translated node. -->
+  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>
+    <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+  </svg>
+  <span data-i18n="fp.banner.notInstalled">指纹浏览器内核未安装 — 点击下载</span>
+  <span class="fp-banner-btn" data-i18n="fp.banner.action">立即安装</span>
+</div>
+
+<!-- SIDEBAR -->
+<aside class="sidebar">
+  <div class="logo">
+    <div class="logo-icon">
+      <!-- domino-mask glyph -->
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 10c0-2 1.6-3 3.5-3H11l1 1 1-1h4.5C19.4 7 21 8 21 10v2c0 2.5-2 4.5-4.5 4.5h-2L12 14l-2.5 2.5h-2C5 16.5 3 14.5 3 12v-2z"/>
+        <circle cx="8" cy="11.5" r="1" fill="currentColor"/>
+        <circle cx="16" cy="11.5" r="1" fill="currentColor"/>
+      </svg>
+    </div>
+    <div>
+      <div class="logo-name">Chrome-Mask</div>
+      <div class="logo-sub">Fingerprint Browser</div>
+    </div>
+  </div>
+
+  <nav class="nav">
+    <a class="nav-item" data-page="manage">
+      <span class="nav-ico">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/>
+          <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/>
+          <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/>
+          <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>
+        </svg>
+      </span>
+      <span data-i18n="nav.manage">窗口管理</span>
+    </a>
+    <a class="nav-item" data-page="create">
+      <span class="nav-ico">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/>
+          <line x1="12" y1="8" x2="12" y2="16"/>
+          <line x1="8" y1="12" x2="16" y2="12"/>
+        </svg>
+      </span>
+      <span data-i18n="nav.create">新建窗口</span>
+    </a>
+    <a class="nav-item" data-page="proxy">
+      <span class="nav-ico">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/>
+          <line x1="3" y1="12" x2="21" y2="12"/>
+          <path d="M12 3c2.5 2.8 4 6 4 9s-1.5 6.2-4 9c-2.5-2.8-4-6-4-9s1.5-6.2 4-9z"/>
+        </svg>
+      </span>
+      <span data-i18n="nav.proxy">代理设置</span>
+    </a>
+    <a class="nav-item" data-page="settings">
+      <span class="nav-ico">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+      </span>
+      <span data-i18n="nav.settings">系统设置</span>
+    </a>
+  </nav>
+
+  <div class="sidebar-foot">
+    <select class="lang-select" id="langSelect" onchange="setLang(this.value)">
+      <!-- No flag emoji: Windows has no color flag glyphs, so they rendered as
+           bare "CN"/"GB" letters anyway. -->
+      <option value="zh-CN">简体中文</option>
+      <option value="zh-TW">繁體中文</option>
+      <option value="en">English</option>
+      <option value="ja">日本語</option>
+      <option value="ko">한국어</option>
+      <option value="de">Deutsch</option>
+      <option value="fr">Français</option>
+      <option value="es">Español</option>
+      <option value="pt">Português</option>
+      <option value="ru">Русский</option>
+      <option value="vi">Tiếng Việt</option>
+    </select>
+    <div class="stat-mini"><span data-i18n="stats.running">运行中</span> <b id="miniRunning">0</b> / <b id="miniTotal">0</b></div>
+  </div>
+</aside>
+
+<!-- MAIN -->
+<main class="main">
+
+  <!-- PAGE: 窗口管理 -->
+  <section class="page" data-page="manage">
+    <header class="page-head">
+      <h1 data-i18n="page.manage">窗口管理</h1>
+      <div class="page-actions">
+        <input id="search" data-i18n="search" data-i18n-attr="placeholder" placeholder="搜索名称 / 代理 / 标签…" oninput="scheduleRender()" style="width: 280px" />
+        <button onclick="refresh()" class="ghost" type="button" title="刷新">⟳</button>
+        <button onclick="openMigrate()" class="secondary" data-i18n="btn.migrate">迁移数据</button>
+        <!-- Primary action on this page: same destination as the sidebar's
+             新建窗口, put where the eye lands after scanning the toolbar. -->
+        <button onclick="goto('create')" class="primary with-ico" type="button">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+          </svg><span data-i18n="btn.newWindow">新建窗口</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="card table-card">
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 36px"><input type="checkbox" id="selAll" onchange="toggleAll(this.checked)" /></th>
+            <!-- Name gets the space the timezone column was wasting: names are
+                 the column people read and they were truncating at 120px, while
+                 「Asia/Shanghai」 is the widest timezone string there is. -->
+            <th style="width: 240px" data-i18n="table.name">名称</th>
+            <th style="width: 90px" data-i18n="table.status">状态</th>
+            <th data-i18n="table.platform">平台</th>
+            <th style="width: 118px" data-i18n="table.timezone">时区</th>
+            <th style="width: 140px" data-i18n="table.proxy">代理</th>
+            <th style="width: 260px" data-i18n="table.actions">操作</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- PAGE: 新建窗口 -->
+  <section class="page" data-page="create">
+    <header class="page-head">
+      <h1 data-i18n="page.create">新建窗口</h1>
+      <div class="page-actions">
+        <select id="osHint" onchange="rollPreview()" style="width: 130px">
+          <option value="" data-i18n="osHint.auto">系统随机</option>
+          <option value="windows" data-i18n="osHint.windows">Windows</option>
+          <option value="macos" data-i18n="osHint.macos">macOS</option>
+          <option value="linux" data-i18n="osHint.linux">Linux</option>
+        </select>
+        <button onclick="rollPreview()" class="secondary with-ico" type="button">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/>
+            <path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/>
+          </svg><span data-i18n="create.rollFp">随机指纹</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="basic" onclick="switchCreateTab('basic')" data-i18n="create.tab.basic">基础</button>
+      <button class="tab" data-tab="fp" onclick="switchCreateTab('fp')" data-i18n="create.tab.fp">指纹设置</button>
+    </div>
+
+    <!-- Tab: 基础 -->
+    <div class="tab-pane active" data-tab="basic">
+      <div class="create-layout">
+        <div class="card form-card">
+          <div class="form-section">
+            <h3 data-i18n="create.section.basic">基本</h3>
+            <div class="form-grid">
+              <div><label data-i18n="create.field.name">名称</label><input id="new_name" /></div>
+              <div><label data-i18n="create.field.group">分组</label><input id="new_group" placeholder="例：A 组" /></div>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <h3 data-i18n="create.section.proxy">代理</h3>
+            <div class="form-grid">
+              <!-- Pool only: a free-text URL here duplicated the proxy page and
+                   let credentials be typed in twice with no way to test or reuse
+                   them. Add and verify proxies on 代理设置, pick one here. -->
+              <div class="full">
+                <label data-i18n="create.field.proxyPool">选择代理池</label>
+                <!-- Same select+test layout as the edit modal's proxy row. -->
+                <div style="display:flex;gap:8px">
+                  <select id="new_proxySelect" style="flex:1;min-width:0">
+                    <option value="" data-i18n="sel.proxyNone">（不使用代理）</option>
+                  </select>
+                  <button onclick="testCreateProxy()" class="secondary" type="button">测试</button>
+                </div>
+                <div id="createProxyTestOut" class="hint"></div>
+                <div id="createProxyHint" class="field-hint"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <h3 data-i18n="create.section.launch">启动</h3>
+            <div class="form-grid">
+              <div class="full"><label data-i18n="create.field.startUrl">启动 URL</label><input id="new_startUrl" placeholder="留空则不打开任何页面" /></div>
+              <div class="full check-row">
+                <label class="check-label">
+                  <input type="checkbox" id="new_restoreTabs" checked />
+                  <span data-i18n="create.field.restoreTabs">记忆标签页</span>
+                </label>
+                <div class="field-hint" data-i18n="create.hint.restoreTabs">关闭浏览器时保留的标签，下次启动自动恢复。</div>
+              </div>
+              <!-- No "<id>" in the hint: the literal angle brackets read as an
+             unrendered template placeholder rather than as guidance. -->
+        <div class="full"><label data-i18n="create.field.udd">用户数据目录</label><input id="new_userDataDir" placeholder="留空则自动分配到 chrome-mask-data/user-data 下" /></div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="preview-card" id="previewCard">
+          <h3 data-i18n="create.preview.title">指纹预览</h3>
+          <div id="previewBody" class="preview-body"></div>
+          <div class="preview-hint" data-i18n="create.preview.hint">点「随机指纹」换一套。想手动改去「指纹设置」tab。</div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- Tab: 指纹设置 -->
+    <div class="tab-pane" data-tab="fp">
+      <div class="card form-card" id="fpCard">
+        <div id="fpEditor"></div>
+        <div class="form-hint" style="margin-top: 16px">
+          改了任何字段，上方「基础」tab 的预览卡片会同步更新。点「随机指纹」会覆盖所有手动改动。
+        </div>
+      </div>
+    </div>
+
+    <!-- Persistent actions -->
+    <div class="create-actions-bar">
+      <button class="ghost" onclick="resetCreate()" data-i18n="btn.reset">重置</button>
+      <button class="primary" onclick="createAndMaybeLaunch(false)" data-i18n="btn.create">创建</button>
+      <button class="primary" onclick="createAndMaybeLaunch(true)" data-i18n="btn.createAndLaunch">创建并启动</button>
+    </div>
+  </section>
+
+  <!-- PAGE: 代理设置 -->
+  <section class="page" data-page="proxy">
+    <header class="page-head">
+      <h1 data-i18n="page.proxy">代理设置</h1>
+      <div class="page-actions">
+        <button onclick="openBulkImport()" class="secondary" data-i18n="btn.bulkImport">批量导入</button>
+        <button onclick="refreshProxies()" class="ghost">⟳</button>
+      </div>
+    </header>
+
+    <div class="card form-card compact">
+      <h3 data-i18n="proxy.addSection">添加单个代理</h3>
+      <div class="form-grid">
+        <div class="full"><label data-i18n="proxy.field.remark">备注</label><input id="px_name" placeholder="给这条代理起个名字方便区分" /></div>
+        <div><label data-i18n="proxy.field.type">类型</label>
+          <select id="px_type">
+            <option>http</option>
+            <option>https</option>
+            <option>socks5</option>
+          </select>
+        </div>
+        <div><label data-i18n="proxy.field.host">连接地址</label><input id="px_host" placeholder="127.0.0.1:1080" /></div>
+        <div><label data-i18n="proxy.field.user">账号（可选）</label><input id="px_user" autocomplete="off" /></div>
+        <div><label data-i18n="proxy.field.pass">密码（可选）</label><input id="px_pass" type="password" autocomplete="new-password" /></div>
+      </div>
+      <div class="form-actions">
+        <button class="primary" onclick="addProxy()" data-i18n="btn.add">添加</button>
+      </div>
+    </div>
+
+    <div class="card table-card" style="margin-top: 16px">
+      <!-- fixed-cols + percentage widths: a long proxy URL must truncate inside
+           its own column instead of squeezing the others into wrapping. -->
+      <table class="fixed-cols">
+        <thead>
+          <tr>
+            <th style="width: 11%" data-i18n="table.remark">备注</th>
+            <th style="width: 7%" data-i18n="table.type">类型</th>
+            <th style="width: 26%" data-i18n="table.url">URL</th>
+            <th style="width: 13%" data-i18n="table.lastTested">上次测试</th>
+            <th style="width: 13%" data-i18n="table.exit">出口</th>
+            <th style="width: 10%" data-i18n="table.latency">延迟</th>
+            <th style="width: 20%" data-i18n="table.actions">操作</th>
+          </tr>
+        </thead>
+        <tbody id="proxyTbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- PAGE: 系统设置 -->
+  <section class="page" data-page="settings">
+    <header class="page-head">
+      <h1 data-i18n="page.settings">系统设置</h1>
+    </header>
+
+    <div class="card form-card">
+      <div class="form-section">
+        <h3 data-i18n="settings.section.security">安全</h3>
+        <div class="form-grid">
+          <div class="full check-row">
+            <label class="check-label">
+              <input type="checkbox" id="set_pwEnabled" onchange="onTogglePassword()" />
+              <span data-i18n="settings.pw.enable">启用访问密码</span>
+            </label>
+            <div class="field-hint" data-i18n="settings.pw.hint">
+              开启后每次打开程序都需要输入密码，窗口列表与代理配置会用该密码加密保存。
+            </div>
+            <!-- Scope note sits directly under the switch it explains: as its
+                 own section at the bottom of the page it was separated from
+                 the decision it informs by the whole diagnostics block. -->
+            <div class="scope-note">
+              <div class="scope-title" data-i18n="settings.section.scope">加密范围</div>
+              <div class="field-hint" data-i18n="settings.scope.body">
+                已加密：窗口列表（含账号 / 密码 / 2FA 字段）与代理配置。密钥由密码派生、不绑定设备 —— 把
+                chrome-mask-data 复制到另一台电脑，输入同一个密码即可打开。
+                未加密：各窗口的浏览器数据目录（Cookie 由内核自行加密，跨设备请用「迁移数据」）。忘记密码无法找回。
+              </div>
+            </div>
+          </div>
+
+          <!-- Shown only while a password is being set or changed -->
+          <div class="full" id="set_pwFields" style="display:none">
+            <div class="form-grid">
+              <div class="full" id="set_currentWrap" style="display:none">
+                <label data-i18n="settings.pw.current">当前密码</label>
+                <input id="set_pwCurrent" type="password" autocomplete="current-password" />
+              </div>
+              <div><label data-i18n="settings.pw.new">新密码</label>
+                <input id="set_pwNew" type="password" autocomplete="new-password" /></div>
+              <div><label data-i18n="settings.pw.repeat">重复新密码</label>
+                <input id="set_pwRepeat" type="password" autocomplete="new-password" /></div>
+              <div class="full">
+                <div id="set_pwOut" class="hint"></div>
+              </div>
+              <div class="full form-actions">
+                <button class="ghost" onclick="cancelPasswordEdit()" data-i18n="btn.cancel">取消</button>
+                <button class="primary" onclick="savePassword()" data-i18n="btn.save">保存</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="full" id="set_pwActive" style="display:none">
+            <div class="form-actions" style="justify-content:flex-start">
+              <button class="secondary" onclick="startChangePassword()" data-i18n="settings.pw.change">修改密码</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-section">
+        <h3 data-i18n="settings.section.kernel">浏览器内核</h3>
+        <div class="form-grid">
+          <div class="full">
+            <label data-i18n="settings.kernel.label">使用的内核</label>
+            <select id="set_kernel" onchange="onKernelSelect()"></select>
+            <div id="set_kernelOut" class="hint"></div>
+          </div>
+          <div class="full" id="set_kernelCustomWrap" style="display:none">
+            <label data-i18n="settings.kernel.pathLabel">自定义路径</label>
+            <div style="display:flex;gap:8px">
+              <input id="set_kernelPath" spellcheck="false" style="flex:1;min-width:0"
+                     placeholder="内核目录，或 chrome.exe 的完整路径" />
+              <button class="secondary" onclick="saveKernelPath()" data-i18n="btn.save">保存</button>
+            </div>
+          </div>
+          <div class="full">
+            <div class="field-hint" data-i18n="settings.kernel.hint">
+              默认使用自动下载的官方内核。自编译内核放在 chrome-mask-data/chromium-kernel/ 会自动出现在上面的列表里，
+              也可以填任意路径。切换后下次启动窗口生效；已打开的窗口保持原内核。
+              注意：Chromium 不支持降级打开 profile —— 换到版本更低的内核后，之前用高版本打开过的窗口会启动失败并给出提示。
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-section">
+        <h3 data-i18n="settings.section.ui">界面</h3>
+        <div class="form-grid">
+          <div class="full check-row">
+            <label class="check-label">
+              <input type="checkbox" id="set_lockWindowSize" onchange="onToggleWindowLock()" />
+              <span data-i18n="settings.win.lock">锁定程序大小</span>
+            </label>
+            <div class="field-hint" data-i18n="settings.win.lockHint">
+              默认开启：程序窗口固定为 1280×840，不能用鼠标拖动边缘改变大小，也不能最大化。
+              关闭后可以自由调整窗口尺寸。立即生效，不需要重启。
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-section">
+        <h3 data-i18n="settings.section.diag">诊断</h3>
+        <div class="form-grid">
+          <div class="full check-row">
+            <label class="check-label">
+              <input type="checkbox" id="set_logEnabled" onchange="onToggleLog()" />
+              <span data-i18n="settings.log.enable">启用日志</span>
+            </label>
+            <div class="field-hint" data-i18n="settings.log.hint">
+              默认关闭，不产生任何日志文件。开启后会在程序目录写 chrome-mask.log，记录启动参数、
+              指纹参数裁剪原因与前端报错 —— 排查问题时再打开。日志含窗口 ID 与代理地址，请勿随意外发。
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+</main>
+
+<!-- Startup lock screen: shown before anything loads when a password is set -->
+<div id="lockBackdrop" class="lock-screen">
+  <div class="lock-box">
+    <div class="lock-logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>
+      </svg>
+    </div>
+    <div class="lock-title">Chrome-Mask</div>
+    <div class="lock-sub" data-i18n="lock.prompt">请输入访问密码</div>
+    <input id="lock_pw" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doUnlock()" />
+    <div id="lock_out" class="hint err"></div>
+    <button class="primary" onclick="doUnlock()" data-i18n="lock.unlock">解锁</button>
+  </div>
+</div>
+
+<!-- Edit proxy modal -->
+<div id="pxEditBackdrop" class="modal-backdrop" onclick="onBackdropClick(event, closePxEdit)">
+  <div class="modal small">
+    <h2>编辑代理</h2>
+    <input type="hidden" id="pxe_id" />
+    <div class="form-grid" id="pxe_fields">
+      <div class="full"><label>备注</label><input id="pxe_name" /></div>
+      <div><label>类型</label>
+        <select id="pxe_type"><option>http</option><option>https</option><option>socks5</option></select>
+      </div>
+      <div><label>连接地址</label><input id="pxe_host" placeholder="127.0.0.1:1080" /></div>
+      <div><label>账号</label><input id="pxe_user" autocomplete="off" /></div>
+      <div><label>密码</label><input id="pxe_pass" type="password" autocomplete="new-password" /></div>
+    </div>
+    <!-- Quick edit: one line in the bulk-import format, swapped in for the
+         field grid when the checkbox below is ticked. -->
+    <div class="form-grid" id="pxe_quickWrap" style="display:none">
+      <div class="full">
+        <label>快捷编辑（与批量导入相同格式）</label>
+        <input id="pxe_quick" spellcheck="false" placeholder="1.2.3.4:1080@user:pass {备注}"
+               style="font-family: ui-monospace, Consolas, monospace; font-size: 12.5px" />
+      </div>
+    </div>
+    <div class="modal-actions">
+      <label class="check-label" style="margin-right: auto">
+        <input type="checkbox" id="pxe_quickToggle" onchange="togglePxQuick(this.checked)" />
+        <span>快捷编辑</span>
+      </label>
+      <button class="ghost" onclick="closePxEdit()">取消</button>
+      <button class="primary" onclick="savePxEdit()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Bulk import modal -->
+<div id="bulkBackdrop" class="modal-backdrop" onclick="onBackdropClick(event, closeBulk)">
+  <div class="modal">
+    <h2>批量导入代理</h2>
+    <div class="form-grid">
+      <div class="full">
+        <label>每行一条。末尾加 <b style="color:#93c5fd">{备注}</b> 可设置备注</label>
+        <textarea id="bulk_text" rows="10"></textarea>
+        <div class="bulk-hint">
+          <div class="bulk-hint-head">
+            <span>支持的格式（点右侧按钮复制模板到输入框）</span>
+            <button class="ghost small" onclick="copyBulkSample()">复制示例</button>
+          </div>
+<pre id="bulkSample">1.2.3.4:1080@user:pass {美国}
+1.2.3.4:8080 {日本}
+socks5://1.2.3.4:1080@user:pass</pre>
+        </div>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="ghost" onclick="closeBulk()">取消</button>
+      <button class="primary" onclick="doBulkImport()">导入</button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit modal — 基础字段手写；指纹字段由 app.js 的 FP_GROUPS schema
+     渲染进 #fpModalEditor（与新建页共用同一份 schema，见 fpModalCtx） -->
+<div id="editorBackdrop" class="modal-backdrop" onclick="onBackdropClick(event, closeEdit)">
+  <div class="modal">
+    <h2 id="editorTitle">编辑 Profile</h2>
+    <div class="form-grid">
+      <!-- Name and group share one row: .form-grid is two columns, so a plain
+           (non-.full) cell each puts them side by side at equal width. -->
+      <div><label>名称</label><input id="f_name" /></div>
+      <div><label>分组</label><input id="f_group" /></div>
+      <!-- Start URL and proxy share a row, both half width. -->
+      <div><label>启动 URL</label><input id="f_startUrl" placeholder="留空则不打开页面" /></div>
+      <div class="with-btn">
+        <label>代理</label>
+        <!-- Picked from the proxy pool, same as the create page. Free text let
+             a typo through that only surfaced as a failed launch. -->
+        <div style="display:flex;gap:8px">
+          <select id="f_proxy" style="flex:1;min-width:0"></select>
+          <button onclick="testEditProxy()" class="secondary" type="button">测试</button>
+        </div>
+        <div id="proxyTestOut" class="hint"></div>
+      </div>
+      <div class="full check-row">
+        <label class="check-label">
+          <input type="checkbox" id="f_restoreTabs" />
+          <span data-i18n="create.field.restoreTabs">记忆标签页</span>
+        </label>
+        <div class="field-hint" data-i18n="create.hint.restoreTabs">关闭浏览器时保留的标签，下次启动自动恢复。</div>
+      </div>
+      <div class="full"><label>用户数据目录（留空自动）</label><input id="f_userDataDir" /></div>
+    </div>
+    <div id="fpModalEditor" style="margin-top: 16px"></div>
+    <div class="modal-actions">
+      <button class="ghost" onclick="closeEdit()">取消</button>
+      <button class="primary" onclick="saveEdit()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Device migration (bundle carries cookies/logins across machines) -->
+<div id="migrateBackdrop" class="modal-backdrop" onclick="onBackdropClick(event, closeMigrate)">
+  <div class="modal small">
+    <h2 data-i18n="migrate.title">迁移到另一台设备</h2>
+    <p class="fp-modal-desc" data-i18n="migrate.desc">带上 Cookie、登录态、历史和插件，换机器导入后仍是登录状态。缓存不打包。</p>
+    <div class="form-grid">
+      <div class="full">
+        <!-- Label/placeholder/hint swap between the "use your access password"
+             and "pick one" wording in openMigrate(), by rewriting data-i18n. -->
+        <label id="mig_passLabel" data-i18n="migrate.field.pass">迁移包密码</label>
+        <input id="mig_pass" type="password" autocomplete="new-password"
+               data-i18n="migrate.ph.pass" data-i18n-attr="placeholder"
+               placeholder="导入时需要输入同一个密码" />
+        <div class="field-hint" id="mig_passHint" data-i18n="migrate.hint.pass">密码丢失将无法恢复登录态，请自行保管。</div>
+      </div>
+    </div>
+    <div id="migrateOut" class="hint"></div>
+    <div class="modal-actions">
+      <button class="ghost" onclick="closeMigrate()" data-i18n="btn.cancel">取消</button>
+      <button class="secondary" id="migImportBtn" onclick="doMigrateImport()" data-i18n="migrate.import">导入迁移包</button>
+      <button class="primary" id="migExportBtn" onclick="doMigrateExport()" data-i18n="migrate.export">导出迁移包</button>
+    </div>
+  </div>
+</div>
+
+<!-- Confirm dialog — replaces the browser's native confirm(), which ignores the
+     app's theme entirely. Driven by askConfirm() in app.js. -->
+<div id="confirmBackdrop" class="modal-backdrop" onclick="onBackdropClick(event, () => resolveConfirm(false))">
+  <div class="modal small">
+    <h2 id="confirm_title">确认操作</h2>
+    <p class="fp-modal-desc" id="confirm_msg"></p>
+    <div class="field-hint" id="confirm_note" style="margin-top:10px"></div>
+    <div class="modal-actions">
+      <button class="ghost" onclick="resolveConfirm(false)" data-i18n="btn.cancel">取消</button>
+      <button class="danger" id="confirm_ok" onclick="resolveConfirm(true)">删除</button>
+    </div>
+  </div>
+</div>
+
+<!-- Clone dialog -->
+<div id="cloneBackdrop" class="modal-backdrop" onclick="onBackdropClick(event, closeClone)">
+  <div class="modal small">
+    <h2>克隆 Profile</h2>
+    <div class="form-grid">
+      <div class="full"><label>新名称</label><input id="clone_name" /></div>
+    </div>
+    <div class="modal-actions">
+      <button class="ghost" onclick="closeClone()">取消</button>
+      <button class="primary" onclick="doClone()">克隆</button>
+    </div>
+  </div>
+</div>
+
+<!-- FP-Chromium install modal -->
+<div id="fpInstallBackdrop" class="modal-backdrop" onclick="onBackdropClick(event, closeFpInstall)">
+  <div class="modal small">
+    <h2 data-i18n="fp.modal.title">安装指纹浏览器内核</h2>
+    <p class="fp-modal-desc" data-i18n="fp.modal.desc">首次使用需要下载浏览器内核，约 150–260MB（取决于平台）。下载完成后即可启动窗口。</p>
+    <div id="fpProgress" style="display:none">
+      <div class="fp-progress-phase" id="fpPhase">-</div>
+      <div class="fp-progress-bar"><div id="fpProgressFill"></div></div>
+      <div class="fp-progress-size" id="fpSize"></div>
+    </div>
+    <div class="modal-actions">
+      <button id="fpInstallCancel" class="ghost" onclick="closeFpInstall()" data-i18n="btn.cancel">取消</button>
+      <button id="fpInstallGo" class="primary" onclick="doFpInstall()" data-i18n="fp.modal.install">开始下载</button>
+    </div>
+  </div>
+</div>
+
+<!-- Row context menu. Replaces the batch bar that used to push the table down
+     whenever anything was selected. Positioned and filled by openRowMenu(). -->
+<div id="rowMenu" class="ctx-menu" role="menu">
+  <!-- Menu-specific labels: the row buttons reuse btn.launch/stop/delete and
+       are too narrow for the longer wording. -->
+  <div class="ctx-head" id="rowMenuCount"></div>
+  <button class="ctx-item" role="menuitem" onclick="rowMenuAction('launch')" data-i18n="menu.launch">启动窗口</button>
+  <button class="ctx-item" role="menuitem" onclick="rowMenuAction('stop')" data-i18n="menu.stop">停止窗口</button>
+  <div class="ctx-sep"></div>
+  <button class="ctx-item" role="menuitem" onclick="rowMenuAction('selectAll')" data-i18n="menu.selectAll">全部选择</button>
+  <button class="ctx-item" role="menuitem" onclick="rowMenuAction('clear')" data-i18n="menu.clearSel">取消选择</button>
+  <div class="ctx-sep"></div>
+  <button class="ctx-item danger" role="menuitem" onclick="rowMenuAction('delete')" data-i18n="menu.delete">删除窗口</button>
+</div>
+
+<div id="toasts"></div>
+
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
