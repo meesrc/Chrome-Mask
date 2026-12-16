@@ -23,6 +23,7 @@ import (
 	"github.com/ghostmask/ghostmask/internal/profile"
 	"github.com/ghostmask/ghostmask/internal/proxypool"
 	"github.com/ghostmask/ghostmask/internal/settings"
+	"github.com/ghostmask/ghostmask/internal/uierr"
 	"github.com/google/uuid"
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -48,7 +49,7 @@ type App struct {
 
 // ErrLocked is returned by every data call made before the access password has
 // been entered.
-var ErrLocked = errors.New("已锁定，请先输入访问密码")
+var ErrLocked = uierr.New("locked")
 
 func (a *App) requireUnlocked() error {
 	if a.store == nil || a.proxies == nil {
@@ -376,7 +377,7 @@ func (a *App) DeleteProfiles(ids []string) *DeleteResult {
 func (a *App) LaunchProfile(id string) error {
 	p, ok := a.store.Get(id)
 	if !ok {
-		return errors.New("profile not found")
+		return uierr.New("profileMissing")
 	}
 	if err := browser.Launch(p); err != nil {
 		return err
@@ -459,7 +460,7 @@ func (a *App) GetRunningStatus() map[string]bool {
 func (a *App) CloneProfile(id, newName string) (*model.Profile, error) {
 	src, ok := a.store.Get(id)
 	if !ok {
-		return nil, errors.New("profile not found")
+		return nil, uierr.New("profileMissing")
 	}
 	cp := *src
 	cp.ID = uuid.NewString()
@@ -493,12 +494,12 @@ type ProxyTestResult struct {
 func (a *App) TestProxy(proxyURL string) *ProxyTestResult {
 	res := &ProxyTestResult{}
 	if proxyURL == "" {
-		res.Error = "proxy URL is empty"
+		res.Error = uierr.New("proxyUrl").Error()
 		return res
 	}
 	u, err := url.Parse(proxyURL)
 	if err != nil || u.Host == "" {
-		res.Error = "invalid proxy URL"
+		res.Error = uierr.New("proxyUrl").Error()
 		return res
 	}
 	client := &http.Client{
@@ -574,10 +575,10 @@ func (a *App) checkBundlePassphrase(passphrase string) error {
 		return nil // any passphrase, including none
 	}
 	if passphrase == "" {
-		return errors.New("请输入本机的访问密码 —— 迁移包用它加密")
+		return uierr.New("needAccessPw")
 	}
 	if err := a.settings.Verify(passphrase); err != nil {
-		return errors.New("密码不对。迁移包用本机的访问密码加密，请输入访问密码")
+		return uierr.New("bundleWrongAccessPw")
 	}
 	return nil
 }
@@ -609,11 +610,11 @@ func (a *App) ExportBundleDialog(ids []string, passphrase string) (string, error
 		}
 	}
 	if len(profiles) == 0 {
-		return "", errors.New("没有可导出的 Profile")
+		return "", uierr.New("noProfiles")
 	}
 	for _, p := range profiles {
 		if browser.Running(p.ID) {
-			return "", fmt.Errorf("「%s」正在运行，请先停止再导出", p.Name)
+			return "", uierr.New("profileRunning", p.Name)
 		}
 	}
 
@@ -625,8 +626,7 @@ func (a *App) ExportBundleDialog(ids []string, passphrase string) (string, error
 	defaultName := fmt.Sprintf("chrome-mask-migration-%s.cmbundle", time.Now().Format("20060102-150405"))
 	path, err := wruntime.SaveFileDialog(a.ctx, wruntime.SaveDialogOptions{
 		DefaultFilename: defaultName,
-		Title:           "导出迁移包（含登录态）",
-		Filters:         []wruntime.FileFilter{{DisplayName: "Chrome-Mask 迁移包", Pattern: "*.cmbundle"}},
+		Filters:         []wruntime.FileFilter{{DisplayName: "Chrome-Mask (*.cmbundle)", Pattern: "*.cmbundle"}},
 	})
 	if err != nil || path == "" {
 		return "", err
@@ -659,8 +659,7 @@ func (a *App) ImportBundleDialog(passphrase string) (*MigrateResult, error) {
 		return nil, err
 	}
 	path, err := wruntime.OpenFileDialog(a.ctx, wruntime.OpenDialogOptions{
-		Title:   "导入迁移包",
-		Filters: []wruntime.FileFilter{{DisplayName: "Chrome-Mask 迁移包", Pattern: "*.cmbundle"}},
+		Filters: []wruntime.FileFilter{{DisplayName: "Chrome-Mask (*.cmbundle)", Pattern: "*.cmbundle"}},
 	})
 	if err != nil || path == "" {
 		return nil, err
@@ -672,9 +671,9 @@ func (a *App) ImportBundleDialog(passphrase string) (*MigrateResult, error) {
 		// perfectly normal outcome now that bundles can be exported without one.
 		switch {
 		case errors.Is(err, migrate.ErrPassphraseRequired):
-			return nil, errors.New("该迁移包已加密，请输入导出那台机器所用的密码")
+			return nil, uierr.New("bundleEncrypted")
 		case errors.Is(err, migrate.ErrWrongPassphrase):
-			return nil, errors.New("密码不对，或迁移包已损坏")
+			return nil, uierr.New("bundleBad")
 		}
 		return nil, err
 	}
@@ -882,12 +881,12 @@ func (a *App) GetProxies() []*model.Proxy {
 
 func (a *App) AddProxy(name, proxyURL, note string) (*model.Proxy, error) {
 	if proxyURL == "" {
-		return nil, errors.New("URL 不能为空")
+		return nil, uierr.New("proxyUrl")
 	}
 	u, err := url.Parse(proxyURL)
 	if err != nil {
 		// Not returned as-is: the error quotes the URL, password included.
-		return nil, errors.New("代理地址格式不正确")
+		return nil, uierr.New("proxyUrl")
 	}
 	typ := u.Scheme
 	if typ == "" {
@@ -911,7 +910,7 @@ func (a *App) AddProxy(name, proxyURL, note string) (*model.Proxy, error) {
 // to hand-assemble URL strings with encoding quirks.
 func (a *App) AddProxyParts(remark, typ, host, user, pass string) (*model.Proxy, error) {
 	if host == "" {
-		return nil, errors.New("连接地址不能为空")
+		return nil, uierr.New("proxyHost")
 	}
 	if typ == "" {
 		typ = "http"
@@ -993,10 +992,10 @@ func (a *App) UpdateProxyParts(id, remark, typ, host, user, pass string) (*Proxy
 	}
 	p, ok := a.proxies.Get(id)
 	if !ok {
-		return nil, errors.New("代理不存在")
+		return nil, uierr.New("proxyMissing")
 	}
 	if host == "" {
-		return nil, errors.New("连接地址不能为空")
+		return nil, uierr.New("proxyHost")
 	}
 	if typ == "" {
 		typ = "http"
@@ -1022,7 +1021,7 @@ func (a *App) DeleteProxy(id string) error { return a.proxies.Delete(id) }
 func (a *App) TestProxyByID(id string) *ProxyTestResult {
 	p, ok := a.proxies.Get(id)
 	if !ok {
-		return &ProxyTestResult{Error: "代理不存在"}
+		return &ProxyTestResult{Error: uierr.New("proxyMissing").Error()}
 	}
 	res := a.TestProxy(p.URL)
 	p.LastTested = time.Now().Unix()

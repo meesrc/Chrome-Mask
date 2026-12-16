@@ -93,6 +93,27 @@ window.addEventListener("unhandledrejection", e => {
   jsLog(`[unhandledrejection] ${(r && r.stack) || r || "?"}`);
 });
 
+// ---------- Errors ----------
+// The backend reports errors it expects the user to see as "err.<name>|arg|…",
+// because it does not know which language the UI is in. Anything else is a
+// technical message from the OS or the network and is shown as it came.
+const ERR_ALIAS = {
+  wrongPassword: "settings.pw.wrong",
+  needAccessPw: "migrate.err.needAccessPw",
+  proxyHost: "ui.needHost",
+};
+function errText(e) {
+  const raw = String((e && e.message) || e || "?");
+  const m = /^err\.(\w+)((?:\|[^|]*)*)$/.exec(raw);
+  if (!m) return raw;
+  const key = ERR_ALIAS[m[1]] || "err." + m[1];
+  return tf(key, ...m[2].split("|").slice(1));
+}
+// "Launch — failed: …". actionKey names what was being attempted.
+function toastFail(actionKey, e, ms) {
+  toast(`${t(actionKey)} — ${t("ui.failed")}: ${errText(e).slice(0, 300)}`, "error", ms || 5000);
+}
+
 // ---------- Toasts ----------
 function toast(msg, kind = "success", ms = 2800) {
   const el = document.createElement("div");
@@ -129,8 +150,7 @@ async function refresh() {
     render();
     updateNavBadges();
   } catch (e) {
-    const msg = (e && (e.stack || e.message)) || JSON.stringify(e) || String(e);
-    toast("加载失败: " + String(msg).slice(0, 300), "error", 8000);
+    toastFail("nav.manage", e, 8000);
     console.error("[refresh] failed:", e);
     jsLog("[refresh] " + ((e && (e.stack || e.message)) || e));
   }
@@ -295,7 +315,7 @@ async function applyMove(moved, oldGroup, newGroup) {
     await api.reorder(state.profiles.map(p => p.id));
     if (regrouped) toast(newGroup ? t("toast.movedTo").replace("{0}", newGroup) : t("toast.ungrouped"), "success");
   } catch (e) {
-    toast(t("toast.moveFail") + ((e && e.message) || e), "error");
+    toast(t("toast.moveFail") + errText(e), "error");
     await refresh();
   }
 }
@@ -583,7 +603,7 @@ async function systemPreview() {
     state.deviceId = "";
     renderPreview();
     renderFpEditor();
-  } catch (e) { toast("读取系统环境失败: " + (e.message || e), "error"); }
+  } catch (e) { toastFail("create.preview.title", e); }
 }
 
 async function rollPreview() {
@@ -594,7 +614,7 @@ async function rollPreview() {
     state.deviceId = "";
     renderPreview();
     renderFpEditor();
-  } catch (e) { toast("生成指纹失败: " + (e.message || e), "error"); }
+  } catch (e) { toastFail("create.rollFp", e); }
 }
 
 function renderPreview() {
@@ -617,7 +637,7 @@ function renderPreview() {
 }
 
 async function createAndMaybeLaunch(alsoLaunch) {
-  if (!state.preview) { toast("请先生成指纹", "error"); return; }
+  if (!state.preview) { toast(t("ui.needFp"), "error"); return; }
   try {
     const p = { ...state.preview };
     p.name        = document.getElementById("new_name").value.trim() || p.name;
@@ -633,15 +653,15 @@ async function createAndMaybeLaunch(alsoLaunch) {
     p.restoreTabs = document.getElementById("new_restoreTabs").checked;
 
     const saved = await api.createFull(p);
-    toast(`已创建：${saved.name}`);
+    toast(tf("ui.created", saved.name));
     if (alsoLaunch) {
       await api.launch(saved.id);
-      toast("已启动");
+      toast(t("ui.launched"));
     }
     resetCreate();
     await refresh();
     if (!alsoLaunch) goto("manage");
-  } catch (e) { toast("创建失败: " + (e.message || e), "error"); }
+  } catch (e) { toastFail("btn.create", e); }
 }
 
 // t() is deliberately interpolation-free. tf() fills {0}, {1}… for the handful
@@ -685,12 +705,12 @@ function resolveConfirm(answer) {
 
 // ---------- Profile actions ----------
 async function launch(id) {
-  try { await api.launch(id); toast("已启动"); await refresh(); }
-  catch (e) { toast("启动失败: " + (e.message || e), "error"); }
+  try { await api.launch(id); toast(t("ui.launched")); await refresh(); }
+  catch (e) { toastFail("btn.launch", e); }
 }
 async function stop(id) {
-  try { await api.stop(id); toast("已停止"); await refresh(); }
-  catch (e) { toast("停止失败: " + (e.message || e), "error"); }
+  try { await api.stop(id); toast(t("status.stopped")); await refresh(); }
+  catch (e) { toastFail("btn.stop", e); }
 }
 async function del(id) {
   const p = state.profiles.find(x => x.id === id);
@@ -704,13 +724,13 @@ async function del(id) {
     state.selected.delete(id);
     // A profile pointed at a directory outside the app's own data folder keeps
     // that folder — say so rather than implying everything was removed.
-    toast(r && r.dataKept ? "已删除（自定义数据目录已保留）" : "已删除");
+    toast(t(r && r.dataKept ? "ui.deletedKept" : "ui.deleted"));
     await refresh();
-  } catch (e) { toast("删除失败: " + (e.message || e), "error"); }
+  } catch (e) { toastFail("btn.delete", e); }
 }
 
-async function batchLaunch() { const ids = [...state.selected]; const n = await api.launchMany(ids); toast(`启动了 ${n}/${ids.length}`); await refresh(); }
-async function batchStop()   { const ids = [...state.selected]; const n = await api.stopMany(ids);   toast(`停止了 ${n}/${ids.length}`); await refresh(); }
+async function batchLaunch() { const ids = [...state.selected]; const n = await api.launchMany(ids); toast(tf("ui.launchedN", n, ids.length)); await refresh(); }
+async function batchStop()   { const ids = [...state.selected]; const n = await api.stopMany(ids);   toast(tf("ui.stoppedN", n, ids.length)); await refresh(); }
 async function batchDelete() {
   const ids = [...state.selected];
   if (!await askConfirm({
@@ -720,8 +740,8 @@ async function batchDelete() {
   })) return;
   const r = await api.delMany(ids);
   state.selected.clear();
-  const kept = (r && r.dataKept) ? `，${r.dataKept} 个自定义数据目录已保留` : "";
-  toast(`删除了 ${(r && r.deleted) || 0}/${ids.length}${kept}`);
+  const kept = (r && r.dataKept) ? " · " + tf("ui.keptN", r.dataKept) : "";
+  toast(tf("ui.deletedN", (r && r.deleted) || 0, ids.length) + kept);
   await refresh();
 }
 // ---------- Fingerprint editor (schema-driven, shared) --------------------
@@ -742,40 +762,42 @@ const PV_OPTS = {
 // computes itself from the --fingerprint seed plus the platform — we show it so
 // the profile is readable, but editing it would not change the running browser,
 // so it renders locked. Only un-marked fields are actually sent as CLI flags.
+// title / label / hint hold i18n keys; t() resolves them on render and passes a
+// plain technical label ("User-Agent") through unchanged.
 const FP_GROUPS = [
   {
-    title: "身份",
+    title: "grp.identity",
     fields: [
-      { key: "uachPlatform", label: "平台 (OS)", type: "select", options: ["Windows","macOS","Linux","Android"],
-        hint: "选 OS 后右边会列出该平台的可选设备预设。桌面内核只支持 Windows / macOS / Linux，选 Android 不会下发平台参数" },
-      { key: "__device", label: "设备预设", type: "device",
-        hint: "挑一款机型一键套用完整指纹（UA / GPU / 屏幕 / DPR / 触控 / CPU / 内存）" },
+      { key: "uachPlatform", label: "f.os", type: "select", options: ["Windows","macOS","Linux","Android"],
+        hint: "h.os" },
+      { key: "__device", label: "f.device", type: "device",
+        hint: "h.device" },
       { key: "userAgent", label: "User-Agent", full: true, derived: true,
-        hint: "内核根据平台与自身版本生成 UA 字符串，不单独下发。真实 Chrome 的 UA 只带主版本（148.0.0.0），完整版本号只出现在 Sec-CH-UA 里，这里显示的就是浏览器实际会发的值" },
-      { key: "browserFullVersion", label: "Chrome 版本", warn: "version",
-        hint: "默认跟随已安装内核的真实版本，完整四段。它决定 Sec-CH-UA 的完整版本号；UA 字符串里只体现主版本，且由内核自己生成。改成与内核不同的主版本会让两者矛盾" },
-      { key: "platformVersion", label: "平台版本", type: "select", dynamicOptions: "pv" },
-      { key: "architecture", label: "架构", derived: true, src: "kernel",
-        hint: "由内核按平台决定 —— 选 macOS 时它自报 arm，与设备预设里存的 x86 无关" },
-      { key: "bitness", label: "位数", derived: true, src: "kernel" },
+        hint: "h.ua" },
+      { key: "browserFullVersion", label: "f.chromeVer", warn: "version",
+        hint: "h.chromeVer" },
+      { key: "platformVersion", label: "f.osVer", type: "select", dynamicOptions: "pv" },
+      { key: "architecture", label: "f.arch", derived: true, src: "kernel",
+        hint: "h.arch" },
+      { key: "bitness", label: "f.bits", derived: true, src: "kernel" },
     ],
   },
   {
-    title: "区域",
+    title: "grp.region",
     fields: [
       // Top row is the one-pick shortcut and what it produces; the row below is
       // the same thing spelled out, for anyone who wants to adjust it by hand.
-      { key: "__country", label: "按国家设置", type: "country",
-        hint: "选一个国家，一次填好主语言、languages 与时区" },
+      { key: "__country", label: "f.country", type: "country",
+        hint: "h.country" },
       { key: "languages", label: "languages", csv: true, readonly: true, unlockable: true,
-        hint: "网页看到的语言由它决定。自动派生，点「解锁」可手动改" },
-      { key: "timezone", label: "时区", type: "select", options: TZ_OPTS },
-      { key: "language", label: "浏览器主语言", type: "select", options: LANG_OPTS,
-        hint: "浏览器软件自己的界面语言，网页看不到" },
+        hint: "h.languages" },
+      { key: "timezone", label: "create.preview.timezone", type: "select", options: TZ_OPTS },
+      { key: "language", label: "f.uiLang", type: "select", options: LANG_OPTS,
+        hint: "h.uiLang" },
     ],
   },
   {
-    title: "硬件",
+    title: "grp.hardware",
     fields: [
       // The resolution preset only sizes the WINDOW (screen.* can't be
       // spoofed). No separate width/height inputs: "custom" (the default)
@@ -784,48 +806,48 @@ const FP_GROUPS = [
       // Label and hint depend on what the installed kernel can do: on a
       // patched kernel this really is screen.*, on the upstream release it is
       // only the window size. dynamicHint resolves at render time.
-      { key: "__resolution", label: "分辨率 / 窗口大小", type: "resolution", warn: "resolution",
+      { key: "__resolution", label: "f.res", type: "resolution", warn: "resolution",
         dynamicHint: "resolution", row: "sizing" },
-      { key: "hwConcurrency", label: "CPU 核心数", type: "select", num: true,
+      { key: "hwConcurrency", label: "f.cores", type: "select", num: true,
         options: ["2","4","6","8","10","12","16","20","24"], row: "sizing",
-        hint: "上报为 navigator.hardwareConcurrency。真实机器报的是逻辑核心数（含超线程），所以常见值都是偶数。建议与内存搭配得像同一台机器 —— 2 核配 32GB、24 核配 2GB 都不像真机" },
+        hint: "h.cores" },
       // Only 2/4/8/16/32 are offered: Chrome rounds physical RAM to a power of
       // two and clamps it to [2,32], so those are the only values a real
       // browser reports. Needs our own kernel — the upstream release hard-codes
       // 8 for every profile and ignores the switch.
-      { key: "deviceMemory", label: "内存 (GB)", type: "select", num: true,
+      { key: "deviceMemory", label: "f.mem", type: "select", num: true,
         options: ["2","4","8","16","32"], dynamicHint: "deviceMemory", row: "sizing" },
-      { key: "pixelRatio", label: "设备像素比 DPR", derived: true, src: "host" },
-      { key: "colorDepth", label: "颜色深度", derived: true, src: "host" },
-      { key: "maxTouchPoints", label: "最大触控点", derived: true, src: "host" },
+      { key: "pixelRatio", label: "f.dpr", derived: true, src: "host" },
+      { key: "colorDepth", label: "f.depth", derived: true, src: "host" },
+      { key: "maxTouchPoints", label: "f.touch", derived: true, src: "host" },
     ],
   },
   {
-    title: "浏览器特征",
+    title: "grp.features",
     fields: [
-      { key: "webrtcMode", label: "WebRTC 策略", type: "select", row: "policy",
+      { key: "webrtcMode", label: "f.webrtc", type: "select", row: "policy",
         options: ["disable", "proxy", "direct"],
-        hint: "disable / proxy = 不泄露，行为相同，检测站均显示 WebRTC disabled。direct = 会暴露真实 IP，只适合不配代理的窗口" },
+        hint: "h.webrtc" },
       // GPU spoofing only swaps the WebGL vendor/renderer STRINGS; every
       // measurable capability still comes from the real driver, so "enable"
       // is only self-consistent on hosts with a real GPU (the launch probe
       // still forces it off on software rendering). Default is disable.
-      { key: "gpuMode", label: "GPU 指纹策略", type: "select", row: "policy",
+      { key: "gpuMode", label: "f.gpu", type: "select", row: "policy",
         options: ["disable", "enable"],
-        hint: "disable = 不伪装 GPU，按无独显机器如实上报（默认）。enable = 宿主有独显时按种子伪装 WebGL 显卡信息；无独显宿主会自动回退为不伪装" },
+        hint: "h.gpu" },
       { key: "vendor", label: "navigator.vendor", derived: true, src: "host" },
-      { key: "mobile", label: "mobile（是否手机）", derived: true, src: "kernel" },
-      { key: "pdfViewerEnabled", label: "PDF 查看器", derived: true, src: "host" },
+      { key: "mobile", label: "f.mobile", derived: true, src: "kernel" },
+      { key: "pdfViewerEnabled", label: "f.pdf", derived: true, src: "host" },
       { key: "doNotTrack", label: "Do Not Track", derived: true, src: "host" },
     ],
   },
   {
-    title: "图形",
+    title: "grp.graphics",
     fields: [
       { key: "webglVendor", label: "WebGL Vendor", full: true, derived: true, src: "kernel",
-        hint: "仅当 GPU 指纹策略为 enable 且宿主有独显时由内核按种子伪装；策略为 disable（默认）时如实上报宿主真实值" },
+        hint: "h.webgl" },
       { key: "webglRenderer", label: "WebGL Renderer", full: true, derived: true, src: "kernel",
-        hint: "仅当 GPU 指纹策略为 enable 且宿主有独显时由内核按种子伪装；策略为 disable（默认）时如实上报宿主真实值" },
+        hint: "h.webgl" },
     ],
   },
 ];
@@ -840,32 +862,17 @@ const FP_GROUPS = [
 // 国家快捷选择：一次填好语言 / languages / 时区。
 // 每一项的语言标签都必须在 Go 侧 langToTZ 里有对应时区，否则选了国家时区是空的。
 const COUNTRY_OPTS = [
-  // 亚洲主要国家
-  ["中国", "zh-CN"],
-  ["日本", "ja-JP"],
-  ["韩国", "ko-KR"],
-  ["印度", "hi-IN"],
-  ["印度尼西亚", "id-ID"],
-  ["新加坡", "en-SG"],
-  ["马来西亚", "ms-MY"],
-  ["柬埔寨", "km-KH"],
-  // 其余地区
-  ["美国", "en-US"],
-  ["英国", "en-GB"],
-  ["德国", "de-DE"],
-  ["法国", "fr-FR"],
-  ["西班牙", "es-ES"],
-  ["意大利", "it-IT"],
-  ["荷兰", "nl-NL"],
-  ["波兰", "pl-PL"],
-  ["俄罗斯", "ru-RU"],
-  ["巴西", "pt-BR"],
-  ["土耳其", "tr-TR"],
-  ["沙特阿拉伯", "ar-SA"],
-  ["泰国", "th-TH"],
-  ["越南", "vi-VN"],
-  ["中国台湾", "zh-TW"],
+  "zh-CN", "ja-JP", "ko-KR", "hi-IN", "id-ID", "en-SG", "ms-MY", "km-KH",
+  "en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "it-IT", "nl-NL", "pl-PL",
+  "ru-RU", "pt-BR", "tr-TR", "ar-SA", "th-TH", "vi-VN", "zh-TW",
 ];
+function countryName(tag) {
+  const region = tag.split("-")[1];
+  if (region === "TW") return t("country.TW");
+  try {
+    return new Intl.DisplayNames([window.I18N.lang], { type: "region" }).of(region);
+  } catch (e) { return region; }
+}
 
 const UACH_TO_FAM = { Windows: "windows", macOS: "macos", Linux: "linux", Android: "android" };
 
@@ -895,7 +902,7 @@ function deviceOptionsHTML(ctx) {
   const fam = UACH_TO_FAM[ctx.target && ctx.target.uachPlatform] || "";
   const list = (state.devices || []).filter(d => !fam || d.osFamily === fam);
   const active = ctx.deviceId || "";
-  let opts = `<option value="" ${active === "" ? "selected" : ""}>— 手动配置 —</option>`;
+  let opts = `<option value="" ${active === "" ? "selected" : ""}>${escapeHtml(t("o.manual"))}</option>`;
   list.forEach(d => {
     opts += `<option value="${d.id}" ${d.id === active ? "selected" : ""}>${escapeHtml(d.name)}</option>`;
   });
@@ -919,7 +926,7 @@ function renderFpEditorCtx(ctx) {
   const host = document.getElementById(ctx.hostId);
   if (!host) return;
   if (!ctx.target) {
-    host.innerHTML = '<div class="empty">请先在「基础」tab 生成指纹</div>';
+    host.innerHTML = `<div class="empty">${escapeHtml(t("ui.needFp"))}</div>`;
     return;
   }
   const wasOpen = derivedIsOpen(ctx);
@@ -929,7 +936,7 @@ function renderFpEditorCtx(ctx) {
   host.innerHTML = FP_GROUPS.map(g => {
     const editable = g.fields.filter(f => !f.derived);
     if (!editable.length) return "";
-    return `<div class="fp-group"><h4 class="fp-group-title">${escapeHtml(g.title)}</h4>
+    return `<div class="fp-group"><h4 class="fp-group-title">${escapeHtml(t(g.title))}</h4>
      <div class="form-grid">${renderFpFields(ctx, editable)}</div></div>`;
   }).join("") + derivedBlockHTML(ctx, wasOpen);
   FP_GROUPS.forEach(g => g.fields.forEach(f => { if (!f.derived) attachFpField(ctx, f); }));
@@ -948,13 +955,11 @@ const ICON = {
   pencil: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
 };
 
-const DERIVED_INTRO = "这些面不作为启动参数下发，改不了。值也不显示 profile 里存的数字 —— 浏览器实际报什么与存值无关，写出来只会误导。两类来源要分清：「内核按种子决定」的每个 profile 各不相同，算有效伪装；「跟随本机」的在本机所有 profile 上完全一致，是真实的关联风险。";
-
 // Where a derived field's value actually comes from. Verified against a live
 // 148 kernel on 2026-08-03 — not guessed from the flag list.
 const DERIVED_SRC_LABEL = {
-  kernel: "内核按种子决定",
-  host: "跟随本机",
+  kernel: "d.kernel",
+  host: "d.host",
 };
 
 function derivedFields() {
@@ -973,7 +978,7 @@ function derivedBlockHTML(ctx, open) {
   const fields = derivedFields();
   if (!fields.length) return "";
   const rows = fields.map(f => {
-    const tip = f.hint ? ` title="${escapeHtml(f.hint)}"` : "";
+    const tip = f.hint ? ` title="${escapeHtml(t(f.hint))}"` : "";
     // For fields the kernel or the host decides, printing the profile's stored
     // value would be a lie dressed as a prediction. Measured against a live 148
     // kernel: a macOS profile stores architecture "x86" while the browser
@@ -981,18 +986,18 @@ function derivedBlockHTML(ctx, open) {
     // what we saved. Name the source instead — that part is true.
     const src = DERIVED_SRC_LABEL[f.src];
     if (src) {
-      return `<div class="derived-row"${tip}><span class="derived-key">${escapeHtml(f.label)}</span>` +
-        `<span class="derived-val from-src">${escapeHtml(src)}</span></div>`;
+      return `<div class="derived-row"${tip}><span class="derived-key">${escapeHtml(t(f.label))}</span>` +
+        `<span class="derived-val from-src">${escapeHtml(t(src))}</span></div>`;
     }
     const raw = ctx.target[f.key];
     let val = f.csv ? (Array.isArray(raw) ? raw.join(",") : "") : raw;
     if (val === "" || val == null) val = "—";
-    return `<div class="derived-row"${tip}><span class="derived-key">${escapeHtml(f.label)}</span>` +
+    return `<div class="derived-row"${tip}><span class="derived-key">${escapeHtml(t(f.label))}</span>` +
       `<span class="derived-val">${escapeHtml(String(val))}</span></div>`;
   }).join("");
   return `<details class="fp-derived" id="${ctx.prefix}derived"${open ? " open" : ""}>` +
-    `<summary>${ICON.lock}内核决定的 ${fields.length} 项（只读）</summary>` +
-    `<div class="derived-note">${escapeHtml(DERIVED_INTRO)}</div>` +
+    `<summary>${ICON.lock}${escapeHtml(tf("d.summary", fields.length))}</summary>` +
+    `<div class="derived-note">${escapeHtml(t("d.intro"))}</div>` +
     `<div class="derived-list">${rows}</div></details>`;
 }
 
@@ -1035,7 +1040,7 @@ function updateVersionWarning(ctx) {
   const kMajor = String(state.kernelVersion || "").split(".")[0];
   const cMajor = String((ctx.target && ctx.target.browserFullVersion) || "").split(".")[0];
   setFieldWarn(ctx, "browserFullVersion", (kMajor && cMajor && kMajor !== cMajor)
-    ? `内核主版本是 ${kMajor}，这里声称 ${cMajor}。User-Agent 字符串由内核按自身版本生成，改不动；只有 Sec-CH-UA 会跟随这里，两者会互相矛盾。建议保持 ${kMajor} 开头。`
+    ? tf("w.version", kMajor, cMajor)
     : "");
 }
 
@@ -1054,7 +1059,7 @@ function updateResolutionWarning(ctx) {
   // claimed size, and the window is deliberately kept smaller than both it and
   // the physical display, so nothing gets clamped into an inconsistent state.
   setFieldWarn(ctx, "__resolution", (over && !state.kernelCaps.screenSpoofing)
-    ? `本机屏幕只有 ${hostW}×${hostH}，窗口会被压回屏幕内，window.outer* 将小于这里声称的 ${w}×${h}。当前内核无法伪装 screen.*，建议选不超过本机的分辨率。`
+    ? tf("w.res", hostW, hostH, w, h)
     : "");
 }
 
@@ -1062,12 +1067,8 @@ function updateResolutionWarning(ctx) {
 // unconditionally would be wrong on a self-built kernel — there screen.* is a
 // real spoofed surface, not just a window size.
 const DYNAMIC_HINTS = {
-  deviceMemory: () => state.kernelCaps.deviceMemory
-    ? "内核会把这个值作为 navigator.deviceMemory 上报。只有 2/4/8/16/32 是真实 Chrome 可能报出的值（物理内存取最近的 2 的幂后 clamp 到 [2,32]）"
-    : "当前内核忽略此项，恒报 8GB —— 本机所有窗口取值相同，无法区分。需要自编译内核（capabilities.txt 声明 device-memory）",
-  resolution: () => state.kernelCaps.screenSpoofing
-    ? "内核会把这个值作为 screen.width / height 上报，每个窗口可以不同 —— 这是真正的指纹伪装。窗口本身会开得比它小一圈（真实桌面上窗口不会正好等于屏幕）。自定义＝不伪装 screen.*，只记住你上次拖动的窗口大小"
-    : "当前内核无法伪装 screen.*，这里只决定浏览器窗口大小。自定义＝首次按屏幕 6/7 大小居中打开，之后记住你上次拖动的窗口大小；选具体分辨率则每次都按该尺寸开窗",
+  deviceMemory: () => t(state.kernelCaps.deviceMemory ? "h.memOn" : "h.memOff"),
+  resolution: () => t(state.kernelCaps.screenSpoofing ? "h.resOn" : "h.resOff"),
 };
 
 // Fields carrying the same `row` marker are laid out side by side in one
@@ -1091,23 +1092,23 @@ function renderFpFields(ctx, fields) {
 
 function fpFieldHTML(ctx, s) {
   const cls = s.full ? "full" : "";
-  const hintText = s.hint || (s.dynamicHint && DYNAMIC_HINTS[s.dynamicHint] ? DYNAMIC_HINTS[s.dynamicHint]() : "");
+  const hintText = s.hint ? t(s.hint) : (s.dynamicHint && DYNAMIC_HINTS[s.dynamicHint] ? DYNAMIC_HINTS[s.dynamicHint]() : "");
   const hint = hintText ? `<div class="field-hint">${escapeHtml(hintText)}</div>` : "";
 
   // Special: device preset — filtered by current OS, sits on the right of the OS select
   if (s.type === "device") {
-    return `<div><label>${escapeHtml(s.label)}</label><select id="${ctx.prefix}__device">${deviceOptionsHTML(ctx)}</select>${hint}</div>`;
+    return `<div><label>${escapeHtml(t(s.label))}</label><select id="${ctx.prefix}__device">${deviceOptionsHTML(ctx)}</select>${hint}</div>`;
   }
 
   // Special: country shortcut — shows whichever country matches the current
   // primary language, so it reflects the profile rather than sitting blank.
   if (s.type === "country") {
     const cur = (ctx.target && ctx.target.language) || "";
-    const known = COUNTRY_OPTS.some(([, tag]) => tag === cur);
-    let opts = `<option value="" ${known ? "" : "selected"}>— 手动配置 —</option>`;
-    opts += COUNTRY_OPTS.map(([name, tag]) =>
-      `<option value="${tag}" ${tag === cur ? "selected" : ""}>${escapeHtml(name)}</option>`).join("");
-    return `<div class="${cls}"><label>${escapeHtml(s.label)}</label>` +
+    const known = COUNTRY_OPTS.includes(cur);
+    let opts = `<option value="" ${known ? "" : "selected"}>${escapeHtml(t("o.manual"))}</option>`;
+    opts += COUNTRY_OPTS.map(tag =>
+      `<option value="${tag}" ${tag === cur ? "selected" : ""}>${escapeHtml(countryName(tag))}</option>`).join("");
+    return `<div class="${cls}"><label>${escapeHtml(t(s.label))}</label>` +
       `<select id="${ctx.prefix}${s.key}">${opts}</select>${hint}</div>`;
   }
 
@@ -1117,7 +1118,7 @@ function fpFieldHTML(ctx, s) {
     const w = Number(ctx.target.screenW) || 0, h = Number(ctx.target.screenH) || 0;
     const custom = !(w > 0 && h > 0);
     const cur = `${w}x${h}`;
-    let opts = [`<option value="0x0" ${custom ? "selected" : ""}>自定义（记住上次窗口大小）</option>`];
+    let opts = [`<option value="0x0" ${custom ? "selected" : ""}>${escapeHtml(t("o.resCustom"))}</option>`];
     opts = opts.concat(RES_PRESETS.map(([pw, ph]) =>
       `<option value="${pw}x${ph}" ${!custom && cur === `${pw}x${ph}` ? "selected" : ""}>${pw} × ${ph}</option>`));
     // A stored non-standard size (e.g. from an old host-mirrored profile)
@@ -1127,7 +1128,7 @@ function fpFieldHTML(ctx, s) {
     }
     // Half width unless asked otherwise, so the core-count select can sit
     // beside it on the same row.
-    return `<div class="${cls}"><label>${escapeHtml(s.label)}</label><select id="${ctx.prefix}${s.key}">${opts.join("")}</select>${hint}${warnSlot(ctx, s)}</div>`;
+    return `<div class="${cls}"><label>${escapeHtml(t(s.label))}</label><select id="${ctx.prefix}${s.key}">${opts.join("")}</select>${hint}${warnSlot(ctx, s)}</div>`;
   }
 
   const raw = ctx.target[s.key];
@@ -1151,11 +1152,11 @@ function fpFieldHTML(ctx, s) {
   }
 
   const unlock = s.unlockable
-    ? ` <button class="ghost small unlock-btn with-ico" type="button" onclick="toggleFpUnlock('${ctx.prefix}', '${s.key}', this)">${ICON.pencil}<span>解锁</span></button>`
+    ? ` <button class="ghost small unlock-btn with-ico" type="button" onclick="toggleFpUnlock('${ctx.prefix}', '${s.key}', this)">${ICON.pencil}<span>${escapeHtml(t("lock.unlock"))}</span></button>`
     : "";
   const block = unlock ? `<div class="with-unlock">${inner}${unlock}</div>` : inner;
 
-  return `<div class="${cls}"><label>${escapeHtml(s.label)}</label>${block}${hint}${warnSlot(ctx, s)}</div>`;
+  return `<div class="${cls}"><label>${escapeHtml(t(s.label))}</label>${block}${hint}${warnSlot(ctx, s)}</div>`;
 }
 
 function toggleFpUnlock(prefix, key, btn) {
@@ -1165,11 +1166,11 @@ function toggleFpUnlock(prefix, key, btn) {
   // textContent would flatten the SVG away on the first toggle.
   if (el.hasAttribute("readonly")) {
     el.removeAttribute("readonly");
-    btn.innerHTML = ICON.lock + "<span>锁定</span>";
+    btn.innerHTML = ICON.lock + `<span>${escapeHtml(t("b.lock"))}</span>`;
     el.focus();
   } else {
     el.setAttribute("readonly", "");
-    btn.innerHTML = ICON.pencil + "<span>解锁</span>";
+    btn.innerHTML = ICON.pencil + `<span>${escapeHtml(t("lock.unlock"))}</span>`;
   }
 }
 
@@ -1370,8 +1371,8 @@ async function saveEdit() {
     if (el) body[k] = el.value;
   });
   body.restoreTabs = document.getElementById("f_restoreTabs").checked;
-  try { await api.update(body); toast("已保存"); closeEdit(); await refresh(); }
-  catch (e) { toast("保存失败: " + (e.message || e), "error"); }
+  try { await api.update(body); toast(t("ui.saved")); closeEdit(); await refresh(); }
+  catch (e) { toastFail("btn.save", e); }
 }
 
 // Fills the edit modal's proxy picker. A profile can point at a proxy that is
@@ -1386,7 +1387,7 @@ function fillEditProxySelect(current) {
   opts += pool.map(p =>
     `<option value="${escapeHtml(p.url)}" title="${escapeHtml(proxyOptionTitle(p))}">${escapeHtml(proxyPickerLabel(p))}</option>`).join("");
   if (current && !pool.some(p => p.url === current)) {
-    opts += `<option value="${escapeHtml(current)}">${escapeHtml(current)}（不在代理池）</option>`;
+    opts += `<option value="${escapeHtml(current)}">${escapeHtml(current)} (${escapeHtml(t("ui.notInPool"))})</option>`;
   }
   sel.innerHTML = opts;
   sel.value = current || "";
@@ -1399,11 +1400,11 @@ async function testEditProxy() {
   // so hovering is how a long error gets read in full.
   const show = (text, cls) => { out.textContent = text; out.title = text; out.className = cls; };
 
-  if (!url) { show("请先选择代理", "hint err"); return; }
-  show("测试中…", "hint");
+  if (!url) { show(t("ui.pickProxy"), "hint err"); return; }
+  show(t("ui.testing"), "hint");
   const r = await api.testProxy(url);
   if (r.ok) show(`✓ ${r.ip} · ${r.country}${r.city ? " / " + r.city : ""} · ${r.ms}ms`, "hint ok");
-  else show("✕ " + r.error, "hint err");
+  else show("✕ " + errText(r.error), "hint err");
 }
 
 // The create page's proxy test — same behaviour as the edit modal's button,
@@ -1413,11 +1414,11 @@ async function testCreateProxy() {
   const url = document.getElementById("new_proxySelect").value.trim();
   const show = (text, cls) => { out.textContent = text; out.title = text; out.className = cls; };
 
-  if (!url) { show("请先选择代理", "hint err"); return; }
-  show("测试中…", "hint");
+  if (!url) { show(t("ui.pickProxy"), "hint err"); return; }
+  show(t("ui.testing"), "hint");
   const r = await api.testProxy(url);
   if (r.ok) show(`✓ ${r.ip} · ${r.country}${r.city ? " / " + r.city : ""} · ${r.ms}ms`, "hint ok");
-  else show("✕ " + r.error, "hint err");
+  else show("✕ " + errText(r.error), "hint err");
 }
 
 // ---------- Device migration ----------
@@ -1427,8 +1428,8 @@ async function openMigrate() {
   document.getElementById("mig_pass").value = "";
   const out = document.getElementById("migrateOut");
   out.textContent = state.selected.size > 0
-    ? `将导出选中的 ${state.selected.size} 个窗口`
-    : "未选择窗口，将导出全部";
+    ? tf("ui.migSel", state.selected.size)
+    : t("ui.migAll");
   out.className = "hint";
   document.getElementById("migrateBackdrop").classList.add("open");
   applyMigratePassWording();
@@ -1474,14 +1475,14 @@ async function doMigrateExport() {
     out.className = "hint err";
     return;
   }
-  out.textContent = "正在打包（含登录态，可能需要一会）…"; out.className = "hint";
+  out.textContent = t("ui.migPacking"); out.className = "hint";
   migrateBusy(true);
   try {
     const path = await api.exportBundle([...state.selected], pass);
-    if (path) { toast("迁移包已导出"); closeMigrate(); }
+    if (path) { toast(t("ui.migExported")); closeMigrate(); }
     else { out.textContent = ""; }   // user cancelled the file dialog
   } catch (e) {
-    out.textContent = "导出失败: " + (e.message || e); out.className = "hint err";
+    out.textContent = errText(e); out.className = "hint err";
   } finally { migrateBusy(false); }
 }
 
@@ -1491,7 +1492,7 @@ async function doMigrateImport() {
   // No pre-check: the bundle may have been exported without a password, and
   // only the file itself knows. If it turns out to be encrypted, Go returns
   // ErrPassphraseRequired and the message below asks for one.
-  out.textContent = "正在导入…"; out.className = "hint";
+  out.textContent = t("ui.migImporting"); out.className = "hint";
   migrateBusy(true);
   try {
     const r = await api.importBundle(pass);
@@ -1500,16 +1501,16 @@ async function doMigrateImport() {
     // Be explicit about which profiles kept their logins rather than implying
     // all of them did.
     const note = r.keysMissing > 0
-      ? `，其中 ${r.keysMissing} 个需要重新登录`
-      : "，登录态已保留";
-    toast(`导入了 ${r.imported} 个窗口${note}`);
+      ? tf("ui.migRelogin", r.keysMissing)
+      : t("ui.migKept");
+    toast(tf("ui.migImported", r.imported) + " · " + note);
     // The bundle carries the proxy pool too; without refreshing it the manage
     // table's proxy column falls back to raw URLs until the user visits the
     // proxy page. Load proxies first so refresh() renders with labels resolved.
     await refreshProxies();
     await refresh();
   } catch (e) {
-    out.textContent = "导入失败: " + (e.message || e); out.className = "hint err";
+    out.textContent = errText(e); out.className = "hint err";
   } finally { migrateBusy(false); }
 }
 
@@ -1523,8 +1524,8 @@ function openClone(id) {
 function closeClone() { document.getElementById("cloneBackdrop").classList.remove("open"); }
 async function doClone() {
   const name = document.getElementById("clone_name").value.trim();
-  try { await api.clone(state.cloneTargetId, name); toast("已克隆"); closeClone(); await refresh(); }
-  catch (e) { toast("克隆失败: " + (e.message || e), "error"); }
+  try { await api.clone(state.cloneTargetId, name); toast(t("ui.cloned")); closeClone(); await refresh(); }
+  catch (e) { toastFail("btn.clone", e); }
 }
 
 // ---------- Proxies page ----------
@@ -1535,8 +1536,7 @@ async function refreshProxies() {
     render(); // re-render manage table so proxy labels update
     updateNavBadges();
   } catch (e) {
-    const msg = (e && (e.stack || e.message)) || JSON.stringify(e) || String(e);
-    toast("加载代理失败: " + String(msg).slice(0, 300), "error", 8000);
+    toastFail("nav.proxy", e, 8000);
     console.error("[refreshProxies] failed:", e);
     jsLog("[refreshProxies] " + ((e && (e.stack || e.message)) || e));
   }
@@ -1555,7 +1555,7 @@ function renderProxies() {
     if (p.lastTested) {
       status = p.lastOk
         ? `<span class="tag ok">✓ ${relativeTime(p.lastTested)}</span>`
-        : `<span class="tag err" title="${escapeHtml(p.lastError)}">✕ ${relativeTime(p.lastTested)}</span>`;
+        : `<span class="tag err" title="${escapeHtml(errText(p.lastError))}">✕ ${relativeTime(p.lastTested)}</span>`;
     }
     tr.innerHTML = `
       <td title="${escapeHtml(p.name || p.url)}"><strong>${escapeHtml(p.name || p.url)}</strong></td>
@@ -1579,20 +1579,20 @@ async function addProxy() {
   const host   = document.getElementById("px_host").value.trim();
   const user   = document.getElementById("px_user").value;
   const pass   = document.getElementById("px_pass").value;
-  if (!host) { toast("连接地址不能为空", "error"); return; }
+  if (!host) { toast(t("ui.needHost"), "error"); return; }
   try {
     await api.addProxyParts(remark, typ, host, user, pass);
     ["px_name","px_host","px_user","px_pass"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
-    toast("已添加");
+    toast(t("ui.added"));
     await refreshProxies();
-  } catch (e) { toast("添加失败: " + (e.message || e), "error"); }
+  } catch (e) { toastFail("btn.add", e); }
 }
 
 async function testProxy(id) {
-  toast("测试中…");
+  toast(t("ui.testing"));
   const r = await api.testProxyID(id);
   if (r.ok) toast(`✓ ${r.ip} · ${r.country} · ${r.ms}ms`);
-  else toast("✕ " + r.error, "error");
+  else toast("✕ " + errText(r.error), "error");
   await refreshProxies();
 }
 
@@ -1736,7 +1736,7 @@ function togglePxQuick(on) {
     // line would silently lose the edit, so stay in quick mode instead.
     const f = parsePxQuickLine(quick.value);
     if (!f) {
-      toast("格式无法解析，请检查（示例：1.2.3.4:1080@user:pass {备注}）", "error");
+      toast(tf("ui.badLine", "1.2.3.4:1080@user:pass {note}"), "error");
       document.getElementById("pxe_quickToggle").checked = true;
       return;
     }
@@ -1772,11 +1772,11 @@ async function savePxEdit() {
   let f;
   if (document.getElementById("pxe_quickToggle").checked) {
     f = parsePxQuickLine(document.getElementById("pxe_quick").value);
-    if (!f) { toast("格式无法解析，请检查（示例：1.2.3.4:1080@user:pass {备注}）", "error"); return; }
+    if (!f) { toast(tf("ui.badLine", "1.2.3.4:1080@user:pass {note}"), "error"); return; }
   } else {
     f = pxFieldValues();
   }
-  if (!f.host) { toast("连接地址不能为空", "error"); return; }
+  if (!f.host) { toast(t("ui.needHost"), "error"); return; }
   try {
     const r = await api.updateProxyParts(id, f.remark, f.typ, f.host, f.user, f.pass);
     closePxEdit();
@@ -1787,13 +1787,13 @@ async function savePxEdit() {
     const synced = (r && r.synced) || 0;
     const running = (r && r.running) || 0;
     if (synced && running) {
-      toast(`已保存，同步 ${synced} 个窗口；其中 ${running} 个正在运行，需重启窗口才会走新代理`, "success", 6000);
+      toast(tf("ui.savedSyncRunning", synced, running), "success", 6000);
     } else if (synced) {
-      toast(`已保存，同步 ${synced} 个窗口`);
+      toast(tf("ui.savedSync", synced));
     } else {
-      toast("已保存");
+      toast(t("ui.saved"));
     }
-  } catch (e) { toast("保存失败: " + (e.message || e), "error"); }
+  } catch (e) { toastFail("btn.save", e); }
 }
 
 async function deleteProxy(id) {
@@ -1803,8 +1803,8 @@ async function deleteProxy(id) {
     message: tf("confirm.delProxy.msg", px ? (px.name || px.url) : id),
     note: t("confirm.note.proxyInUse"),
   })) return;
-  try { await api.delProxy(id); toast("已删除"); await refreshProxies(); }
-  catch (e) { toast("删除失败: " + (e.message || e), "error"); }
+  try { await api.delProxy(id); toast(t("ui.deleted")); await refreshProxies(); }
+  catch (e) { toastFail("btn.delete", e); }
 }
 
 function openBulkImport() { document.getElementById("bulk_text").value = ""; document.getElementById("bulkBackdrop").classList.add("open"); }
@@ -1812,17 +1812,17 @@ function copyBulkSample() {
   const ta = document.getElementById("bulk_text");
   ta.value = document.getElementById("bulkSample").textContent;
   ta.focus();
-  toast("示例已填入");
+  toast(t("ui.sampleFilled"));
 }
 function closeBulk()      { document.getElementById("bulkBackdrop").classList.remove("open"); }
 async function doBulkImport() {
   const text = document.getElementById("bulk_text").value;
   try {
     const r = await api.bulkProxies(text);
-    toast(`导入 ${r.added} 条，跳过 ${r.skipped} 条`);
+    toast(tf("ui.importedProxies", r.added, r.skipped));
     closeBulk();
     await refreshProxies();
-  } catch (e) { toast("导入失败: " + (e.message || e), "error"); }
+  } catch (e) { toastFail("btn.import", e); }
 }
 
 // ---------- helpers ----------
@@ -1839,10 +1839,11 @@ function escapeHtml(s) { return String(s || "").replace(/[&<>"']/g, c => ({"&":"
 function extractBrowser(ua) { const m = /Chrome\/(\d+)/.exec(ua || ""); return m ? `Chrome ${m[1]}` : "Browser"; }
 function relativeTime(unixSec) {
   const diff = Math.floor(Date.now() / 1000 - unixSec);
-  if (diff < 60) return `${diff} 秒前`;
-  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`;
-  return `${Math.floor(diff / 86400)} 天前`;
+  const fmt = new Intl.RelativeTimeFormat(window.I18N.lang, { style: "short" });
+  if (diff < 60) return fmt.format(-diff, "second");
+  if (diff < 3600) return fmt.format(-Math.floor(diff / 60), "minute");
+  if (diff < 86400) return fmt.format(-Math.floor(diff / 3600), "hour");
+  return fmt.format(-Math.floor(diff / 86400), "day");
 }
 
 // ---------- FP-Chromium install flow --------------------------------------
@@ -1918,7 +1919,7 @@ async function doFpInstall() {
     fpInstalling = false;
     document.getElementById("fpInstallBackdrop").classList.remove("open");
   } catch (e) {
-    const msg = (e && (e.message || e)) + "";
+    const msg = errText(e);
     toast(t("fp.toast.installFailed") + ": " + msg.slice(0, 200), "error", 6000);
     jsLog("[fpInstall] " + msg);
     goBtn.disabled = false; cancelBtn.disabled = false;
@@ -1989,17 +1990,18 @@ function renderKernelSelect() {
   sel.innerHTML = list.map(k => {
     const bits = [];
     if (k.version) bits.push(k.version);
-    if (!k.present) bits.push("未安装");
-    if (k.caps && k.caps.screenSpoofing) bits.push("可伪装 screen.*");
-    if (k.caps && k.caps.translate) bits.push("翻译");
-    const tail = bits.length ? "（" + bits.join(" · ") + "）" : "";
-    return `<option value="${escapeHtml(k.path)}" ${k.selected ? "selected" : ""}>${escapeHtml(k.label)}${escapeHtml(tail)}</option>`;
-  }).join("") + `<option value="__custom__">自定义路径…</option>`;
+    if (!k.present) bits.push(t("kern.missing"));
+    if (k.caps && k.caps.screenSpoofing) bits.push(t("kern.screen"));
+    if (k.caps && k.caps.translate) bits.push(t("kern.translate"));
+    const tail = bits.length ? " (" + bits.join(" · ") + ")" : "";
+    const label = k.kind === "path" ? t("settings.kernel.pathLabel") : t("kern." + k.kind);
+    return `<option value="${escapeHtml(k.path)}" ${k.selected ? "selected" : ""}>${escapeHtml(label)}${escapeHtml(tail)}</option>`;
+  }).join("") + `<option value="__custom__">${escapeHtml(t("settings.kernel.pathLabel"))}…</option>`;
 
   const cur = list.find(k => k.selected);
   const out = document.getElementById("set_kernelOut");
   if (out) {
-    if (cur && !cur.present) { out.textContent = "该内核未找到可执行文件，窗口将无法启动"; out.className = "hint err"; }
+    if (cur && !cur.present) { out.textContent = t("kern.noExe"); out.className = "hint err"; }
     else { out.textContent = ""; out.className = "hint"; }
   }
   const wrap = document.getElementById("set_kernelCustomWrap");
@@ -2023,7 +2025,7 @@ function saveKernelPath() {
 
 async function applyKernelPath(path) {
   const out = document.getElementById("set_kernelOut");
-  const show = (t, cls) => { if (out) { out.textContent = t; out.className = cls; } };
+  const show = (text, cls) => { if (out) { out.textContent = text; out.className = cls; } };
   try {
     await api.setKernelPath(path);
     await refreshSettings();
@@ -2032,8 +2034,8 @@ async function applyKernelPath(path) {
     await checkFpStatus();
     syncPreviewVersion();
     await refresh();
-    show("已切换，下次启动窗口生效", "hint ok");
-  } catch (e) { show("切换失败: " + ((e && e.message) || e), "hint err"); }
+    show(t("kern.switched"), "hint ok");
+  } catch (e) { show(errText(e), "hint err"); }
 }
 
 
@@ -2063,7 +2065,7 @@ async function onToggleLog() {
     toast(t(want ? "settings.log.on" : "settings.log.off"));
   } catch (e) {
     el.checked = !!state.logEnabled;   // revert to the state that actually holds
-    toast((e && (e.message || e)) + "", "error");
+    toast(errText(e), "error");
   }
 }
 
@@ -2104,7 +2106,7 @@ async function onTogglePassword() {
       state.pwEnabled = false;
       toast(t("settings.pw.disabled"));
     } catch (e) {
-      toast(t("settings.pw.wrong"), "error");
+      toast(errText(e), "error");
     }
     renderSettings();
   }
@@ -2127,7 +2129,7 @@ async function savePassword() {
     renderSettings();
     toast(t("settings.pw.saved"));
   } catch (e) {
-    out.textContent = (e && (e.message || e)) + ""; out.className = "hint err";
+    out.textContent = errText(e); out.className = "hint err";
   }
 }
 
@@ -2166,7 +2168,7 @@ async function doUnlock() {
     document.getElementById("lockBackdrop").classList.remove("open");
     await startApp();
   } catch (e) {
-    out.textContent = t("lock.wrong");
+    out.textContent = errText(e);
     el.value = "";
     el.focus();
   }

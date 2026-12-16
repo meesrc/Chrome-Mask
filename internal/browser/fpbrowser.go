@@ -147,7 +147,7 @@ func KernelCaps() Caps {
 // KernelChoice describes one selectable kernel for the settings page.
 type KernelChoice struct {
 	Path     string `json:"path"`    // "" for the managed install
-	Label    string `json:"label"`   // human-readable
+	Kind     string `json:"kind"`    // "managed", "custom" or "path"; the UI names it
 	Version  string `json:"version"` // from version.txt, "" when unknown
 	Caps     Caps   `json:"caps"`
 	Present  bool   `json:"present"`  // a runnable binary was found
@@ -158,8 +158,8 @@ type KernelChoice struct {
 // location, so the common case needs no path typing.
 func KernelChoices() []KernelChoice {
 	cur := KernelPath()
-	describe := func(path, label string, dir string) KernelChoice {
-		c := KernelChoice{Path: path, Label: label, Selected: cur == path}
+	describe := func(path, kind string, dir string) KernelChoice {
+		c := KernelChoice{Path: path, Kind: kind, Selected: cur == path}
 		c.Present = findBrowserBinary(dir) != ""
 		if b, err := os.ReadFile(filepath.Join(dir, fpVersionFil)); err == nil {
 			c.Version = strings.TrimSpace(string(fsutil.TrimBOM(b)))
@@ -176,15 +176,15 @@ func KernelChoices() []KernelChoice {
 		}
 		return c
 	}
-	out := []KernelChoice{describe("", "官方内核（自动下载）", fpDir())}
+	out := []KernelChoice{describe("", "managed", fpDir())}
 	if cd := customDir(); findBrowserBinary(cd) != "" {
-		out = append(out, describe(cd, "自编译内核", cd))
+		out = append(out, describe(cd, "custom", cd))
 	}
 	// A path pointing somewhere else entirely still has to appear as selected,
 	// or the settings page would show the managed install as active while the
 	// browser launches from elsewhere.
 	if cur != "" && cur != customDir() {
-		out = append(out, describe(cur, "自定义路径", cur))
+		out = append(out, describe(cur, "path", cur))
 	}
 	return out
 }

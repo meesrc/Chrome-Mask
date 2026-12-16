@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const APP_JS = fileURLToPath(new URL('../dist/app.js', import.meta.url));
+const I18N_JS = fileURLToPath(new URL('../dist/i18n.js', import.meta.url));
 
 class ClassList {
   constructor() { this._s = new Set(); }
@@ -67,7 +68,7 @@ class FakeEl {
 // window.go.main.App methods; unspecified ones return sane empty values so the
 // module's bottom init (refresh/refreshProxies/checkFpStatus/listDevices) runs
 // without throwing. Returns handles into the loaded module plus DOM helpers.
-export function loadApp({ apiImpl = {}, elements = {} } = {}) {
+export function loadApp({ apiImpl = {}, elements = {}, lang = 'zh-CN' } = {}) {
   const registry = new Map();
   for (const [id, el] of Object.entries(elements)) registry.set(id, el);
   const getEl = (id) => {
@@ -105,6 +106,7 @@ export function loadApp({ apiImpl = {}, elements = {} } = {}) {
     createElement: (tag) => new FakeEl('', String(tag).toUpperCase()),
     addEventListener: (type, cb) => { (docListeners[type] ||= []).push(cb); },
     body: new FakeEl('body'),
+    documentElement: {},
   };
 
   const windowStub = {
@@ -117,13 +119,12 @@ export function loadApp({ apiImpl = {}, elements = {} } = {}) {
     window: windowStub,
     document: documentStub,
     navigator: { language: 'en-US' },
-    localStorage: { getItem: () => null, setItem: () => {} },
+    localStorage: { getItem: () => lang, setItem: () => {} },
     setInterval: () => 0,
     clearInterval: () => {},
     setTimeout: () => 0,
     confirm: () => true,
     console,
-    t: (k) => k, // i18n is stubbed to identity; not under test here
   };
   sandbox.globalThis = sandbox;
 
@@ -133,9 +134,12 @@ export function loadApp({ apiImpl = {}, elements = {} } = {}) {
     ' derivedFields, EDIT_BASIC_FIELDS, uaVersion, updateVersionWarning,' +
     ' updateResolutionWarning, onBackdropClick, moveProfileBefore,' +
     ' moveProfileIntoGroup,' +
-    ' composePxQuickLine, parsePxQuickLine };\n';
+    ' composePxQuickLine, parsePxQuickLine, errText, relativeTime, countryName,' +
+    ' COUNTRY_OPTS, I18N: window.I18N, tf };\n';
 
   vm.createContext(sandbox);
+  // The real table, loaded first exactly as index.html does.
+  vm.runInContext(readFileSync(I18N_JS, 'utf8'), sandbox, { filename: 'i18n.js' });
   vm.runInContext(src, sandbox, { filename: 'app.js' });
 
   return {

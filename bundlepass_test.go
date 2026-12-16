@@ -23,7 +23,7 @@ func TestBundlePassphraseMustBeTheAccessPasswordWhenOneIsSet(t *testing.T) {
 	if err == nil {
 		t.Fatal("a passphrase that is not the access password must be refused")
 	}
-	if !strings.Contains(err.Error(), "访问密码") {
+	if !strings.Contains(err.Error(), "AccessPw") {
 		t.Errorf("error should point at the access password, got: %v", err)
 	}
 	if err := app.checkBundlePassphrase(""); err == nil {

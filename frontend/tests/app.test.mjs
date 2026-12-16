@@ -10,6 +10,8 @@ import { test } from 'node:test';
 // compares structure without the realm-sensitive prototype check that
 // deepStrictEqual enforces; strictEqual is still exact for primitive assertions.
 import assert from 'node:assert';
+import { readFileSync, readdirSync } from 'node:fs';
+import vm from 'node:vm';
 import { loadApp, FakeEl, tick } from './harness.mjs';
 
 // A fully-populated profile, mirroring internal/model.Profile's JSON shape.
@@ -473,7 +475,7 @@ test('resolution hint and warning follow the kernel capabilities', () => {
   app.state.kernelCaps = { screenSpoofing: true, translate: true };
   app.renderFpEditorCtx(app.fpCreateCtx);
   assert.ok(!host.innerHTML.includes('无法伪装'), 'patched kernel: limitation text gone');
-  assert.ok(host.innerHTML.includes('screen.width'), 'patched kernel: says what it really does');
+  assert.ok(host.innerHTML.includes(app.I18N.t('h.resOn')), 'patched kernel: says what it really does');
 
   // The over-claim warning is only a conflict when screen.* is NOT spoofed.
   const warn = new FakeEl('fp___resolution_warn');
@@ -610,4 +612,73 @@ test('the edit modal groups the sizing fields the same way', () => {
   assert.ok(host.innerHTML.includes('class="form-row" style="--cols:3"'),
     'modal uses the same shared row');
   assert.ok(host.innerHTML.includes('id="fpm_deviceMemory"'), 'modal renders memory');
+});
+
+// ---------- translations ----------
+const dist = (f) => readFileSync(new URL('../dist/' + f, import.meta.url), 'utf8');
+const HAN = /[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/;
+
+function tables() {
+  const ctx = { window: {}, navigator: { language: 'en' }, localStorage: { getItem: () => null },
+    document: { addEventListener() {} } };
+  vm.createContext(ctx);
+  vm.runInContext(dist('i18n.js') + '\n;globalThis.__d = I18N_DATA;', ctx);
+  return ctx.__d;
+}
+
+test('every language has the same keys and the same placeholders', () => {
+  const data = tables();
+  const base = data['zh-CN'];
+  const slots = (s) => [...new Set(s.match(/\{\d\}/g) || [])].sort().join();
+  assert.equal(Object.keys(data).length, 11);
+  for (const [lang, table] of Object.entries(data)) {
+    assert.deepEqual(Object.keys(table).sort(), Object.keys(base).sort(), lang);
+    for (const k of Object.keys(base)) {
+      assert.ok(table[k], `${lang}.${k} is empty`);
+      assert.equal(slots(table[k]), slots(base[k]), `${lang}.${k} placeholders`);
+      if (!/^(zh|ja)/.test(lang)) assert.ok(!/[\u4e00-\u9fff]/.test(table[k]), `${lang}.${k} is still Chinese`);
+    }
+  }
+});
+
+test('every key the UI asks for exists', () => {
+  const base = tables().en;
+  const used = new Set();
+  for (const m of dist('index.html').matchAll(/data-i18n="([^"]+)"/g)) used.add(m[1]);
+  for (const m of dist('app.js').matchAll(/\b(?:t|tf|toastFail)\("([^"]+)"/g)) if (!/[.]$/.test(m[1])) used.add(m[1]);
+  const app = loadApp();
+  for (const g of app.FP_GROUPS) {
+    used.add(g.title);
+    for (const f of g.fields) for (const v of [f.label, f.hint]) if (/^[a-z]+\.[A-Za-z]+$/.test(v || '') && !v.startsWith('navigator.')) used.add(v);
+  }
+  assert.deepEqual([...used].filter((k) => !(k in base)), []);
+});
+
+test('no text is hard-coded outside the translation table', () => {
+  const html = dist('index.html').replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<select[^>]*id="langSelect"[\s\S]*?<\/select>/, ''); // languages name themselves
+  assert.deepEqual(html.split('\n').filter((l) => HAN.test(l)), []);
+  const js = dist('app.js').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.deepEqual(js.split('\n').filter((l) => HAN.test(l)), []);
+});
+
+// Go names the problem, the table words it. Both halves must agree.
+test('every error code the backend can return is translated', () => {
+  const root = new URL('../../', import.meta.url);
+  const files = ['', 'internal/settings/', 'internal/browser/', 'internal/profile/', 'internal/proxypool/', 'internal/migrate/']
+    .flatMap((d) => readdirSync(new URL(d || '.', root)).filter((f) => f.endsWith('.go') && !f.endsWith('_test.go')).map((f) => d + f));
+  const names = new Set(files.flatMap((f) =>
+    [...readFileSync(new URL(f, root), 'utf8').matchAll(/uierr\.New\("(\w+)"/g)].map((m) => m[1])));
+  assert.ok(names.size > 10, 'found the codes');
+  const app = loadApp({ lang: 'en' });
+  for (const n of names) assert.ok(!/^err\./.test(app.errText(`err.${n}|A|B`)), `err.${n} has no text`);
+  assert.ok(app.errText('err.profileRunning|Shop A').includes('Shop A'));
+  assert.equal(app.errText(new Error('dial tcp: refused')), 'dial tcp: refused');
+});
+
+test('the country list and relative times follow the UI language', () => {
+  const en = loadApp({ lang: 'en' });
+  assert.equal(en.countryName('ja-JP'), 'Japan');
+  assert.equal(loadApp({ lang: 'de' }).countryName('de-DE'), 'Deutschland');
+  assert.match(en.relativeTime(Math.floor(Date.now() / 1000) - 7200), /2 hr/);
 });

@@ -19,6 +19,7 @@ import (
 
 	"github.com/ghostmask/ghostmask/internal/fsutil"
 	"github.com/ghostmask/ghostmask/internal/secretstore"
+	"github.com/ghostmask/ghostmask/internal/uierr"
 )
 
 const (
@@ -27,7 +28,7 @@ const (
 	keyLen        = 32
 )
 
-var ErrWrongPassword = errors.New("access password is wrong")
+var ErrWrongPassword = uierr.New("wrongPassword")
 
 // Settings is the on-disk shape. The password is never stored, only a salted
 // PBKDF2 hash of it.

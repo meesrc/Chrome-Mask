@@ -15,6 +15,7 @@ import (
 
 	"github.com/ghostmask/ghostmask/internal/model"
 	"github.com/ghostmask/ghostmask/internal/proxybridge"
+	"github.com/ghostmask/ghostmask/internal/uierr"
 )
 
 // session tracks a launched browser process so Stop() can kill it and
@@ -34,7 +35,7 @@ var (
 
 // ErrBrowserNotInstalled is returned when Launch can't locate the browser
 // executable. The UI catches it and opens the install modal.
-var ErrBrowserNotInstalled = errors.New("fingerprint-chromium is not installed")
+var ErrBrowserNotInstalled = uierr.New("notInstalled")
 
 // resolveBrowserPath finds which executable to launch, in descending priority:
 // GHOSTMASK_CHROME env, browser_path.txt / chrome_path.txt alongside the exe,
@@ -276,7 +277,7 @@ func Launch(p *model.Profile) error {
 	mu.Lock()
 	if _, ok := sessions[p.ID]; ok {
 		mu.Unlock()
-		return fmt.Errorf("profile already running")
+		return uierr.New("alreadyRunning")
 	}
 	mu.Unlock()
 

@@ -20,7 +20,7 @@ func main() {
 	app := NewApp()
 
 	err := wails.Run(&options.App{
-		Title:     "Chrome-Mask — 指纹浏览器",
+		Title:     "Chrome-Mask",
 		Width:     1280,
 		Height:    840,
 		MinWidth:  1080,

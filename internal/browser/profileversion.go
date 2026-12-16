@@ -2,13 +2,13 @@ package browser
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/ghostmask/ghostmask/internal/fsutil"
+	"github.com/ghostmask/ghostmask/internal/uierr"
 )
 
 // Chromium does not support opening a profile with an older build than the one
@@ -30,10 +30,7 @@ type ProfileVersionError struct {
 }
 
 func (e *ProfileVersionError) Error() string {
-	return fmt.Sprintf(
-		"该窗口的浏览器数据由 Chromium %s 写入，当前内核是 %s。Chromium 不支持降级打开 profile —— 直接启动会立即崩溃退出。"+
-			"可选：新建一个窗口用于当前内核，或换回 %s 及以上的内核。",
-		e.ProfileVersion, e.KernelVersion, e.ProfileVersion)
+	return uierr.New("downgrade", e.ProfileVersion, e.KernelVersion).Error()
 }
 
 // profileWrittenBy reports the newest Chromium version known to have written
