@@ -28,6 +28,7 @@ id_ed25519*
 # Build outputs and runtime data
 /build/bin/
 /build/kernel-dist/
+/build/dist/
 /build/chrome-mask-data.stash/
 profiles.json
 proxies.json
