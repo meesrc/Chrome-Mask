@@ -1,7 +1,7 @@
 # patches/extra/chromemask —— Chrome-Mask 指纹补丁集
 
 基座是**官方 [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium)
-`151.0.7922.71-1`**（BSD 3-Clause，版权见仓库根 `LICENSE`）。
+`151.0.7922.71-1`**（BSD 3-Clause，版权见 `licenses/ungoogled-chromium.txt`）。
 
 ## 来源与归属
 

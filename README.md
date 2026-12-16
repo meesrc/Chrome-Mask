@@ -80,3 +80,7 @@ kernel-patches/        自编译内核的补丁集
 ## 第三方组件
 
 见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+
+## 许可
+
+闭源，保留全部权利，见 [`LICENSE`](LICENSE)。第三方组件和移植的内核补丁按各自许可证执行。用户协议和发布说明在 [`docs/release/`](docs/release/)。
