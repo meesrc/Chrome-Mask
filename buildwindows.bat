@@ -74,6 +74,13 @@ REM the log is only deleted when it is 0 bytes -- real data is never touched.
 if exist "%~dp0chrome-mask-data" rd "%~dp0chrome-mask-data" 2>nul
 if exist "%~dp0chrome-mask.log" for %%A in ("%~dp0chrome-mask.log") do if %%~zA EQU 0 del "%%~A"
 
+REM The licences of what is compiled in require their text to travel with the exe.
+copy /y "%~dp0THIRD_PARTY_NOTICES.md" "%~dp0build\bin\" >nul
+if errorlevel 1 (
+    echo [buildwindows] ERROR: could not copy THIRD_PARTY_NOTICES.md next to the exe.
+    exit /b 1
+)
+
 REM The binary stays in build\bin and is run from there -- deliberately NOT
 REM copied to the repo root. chrome-mask-data\ is resolved relative to the
 REM working directory, so running the app from two places would silently create
