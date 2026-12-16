@@ -106,13 +106,13 @@ func TestLegacySettingsFileKeepsLoggingOff(t *testing.T) {
 // struct — as an earlier revision did — would silently switch logging off too.
 func TestDisablePasswordKeepsLogPreference(t *testing.T) {
 	s, _ := newStore(t)
-	if err := s.SetPassword("", "hunter2"); err != nil {
+	if err := setPassword(s, "", "hunter2"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetLogEnabled(true); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DisablePassword("hunter2"); err != nil {
+	if err := disablePassword(s, "hunter2"); err != nil {
 		t.Fatal(err)
 	}
 	if s.PasswordEnabled() {
@@ -125,7 +125,7 @@ func TestDisablePasswordKeepsLogPreference(t *testing.T) {
 
 func TestSetVerifyAndPersist(t *testing.T) {
 	s, path := newStore(t)
-	if err := s.SetPassword("", "hunter2"); err != nil {
+	if err := setPassword(s, "", "hunter2"); err != nil {
 		t.Fatalf("set: %v", err)
 	}
 	if !s.PasswordEnabled() {
@@ -163,10 +163,10 @@ func TestSetVerifyAndPersist(t *testing.T) {
 func TestSaltIsRandomPerPassword(t *testing.T) {
 	a, _ := newStore(t)
 	b, _ := newStore(t)
-	if err := a.SetPassword("", "same"); err != nil {
+	if err := setPassword(a, "", "same"); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.SetPassword("", "same"); err != nil {
+	if err := setPassword(b, "", "same"); err != nil {
 		t.Fatal(err)
 	}
 	// Identical passwords must not produce identical hashes, or the file leaks
@@ -178,16 +178,16 @@ func TestSaltIsRandomPerPassword(t *testing.T) {
 
 func TestChangingPasswordRequiresTheCurrentOne(t *testing.T) {
 	s, _ := newStore(t)
-	if err := s.SetPassword("", "first"); err != nil {
+	if err := setPassword(s, "", "first"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetPassword("wrong", "second"); !errors.Is(err, ErrWrongPassword) {
+	if err := setPassword(s, "wrong", "second"); !errors.Is(err, ErrWrongPassword) {
 		t.Fatalf("changing without the current password must fail, got %v", err)
 	}
 	if err := s.Verify("first"); err != nil {
 		t.Fatal("original password was changed despite the failed attempt")
 	}
-	if err := s.SetPassword("first", "second"); err != nil {
+	if err := setPassword(s, "first", "second"); err != nil {
 		t.Fatalf("change with correct current password: %v", err)
 	}
 	if err := s.Verify("second"); err != nil {
@@ -197,16 +197,16 @@ func TestChangingPasswordRequiresTheCurrentOne(t *testing.T) {
 
 func TestDisableRequiresCurrentPassword(t *testing.T) {
 	s, path := newStore(t)
-	if err := s.SetPassword("", "pw"); err != nil {
+	if err := setPassword(s, "", "pw"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DisablePassword("nope"); !errors.Is(err, ErrWrongPassword) {
+	if err := disablePassword(s, "nope"); !errors.Is(err, ErrWrongPassword) {
 		t.Fatalf("disable without the password must fail, got %v", err)
 	}
 	if !s.PasswordEnabled() {
 		t.Fatal("lock was removed by a failed attempt")
 	}
-	if err := s.DisablePassword("pw"); err != nil {
+	if err := disablePassword(s, "pw"); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
 	if s.PasswordEnabled() {
@@ -221,7 +221,7 @@ func TestDisableRequiresCurrentPassword(t *testing.T) {
 
 func TestEmptyPasswordRejected(t *testing.T) {
 	s, _ := newStore(t)
-	if err := s.SetPassword("", ""); err == nil {
+	if err := setPassword(s, "", ""); err == nil {
 		t.Fatal("an empty password must be rejected")
 	}
 }
@@ -296,13 +296,29 @@ func TestDisablePasswordKeepsWindowLock(t *testing.T) {
 	if err := s.SetLockWindowSize(false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetPassword("", "hunter2"); err != nil {
+	if err := setPassword(s, "", "hunter2"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DisablePassword("hunter2"); err != nil {
+	if err := disablePassword(s, "hunter2"); err != nil {
 		t.Fatal(err)
 	}
 	if s.LockWindowSize() {
 		t.Fatal("removing the password must not re-lock the window size")
 	}
+}
+
+func setPassword(s *Store, current, next string) error {
+	c, err := s.PreparePassword(current, next)
+	if err != nil {
+		return err
+	}
+	return s.CommitPassword(c, false)
+}
+
+func disablePassword(s *Store, current string) error {
+	c, err := s.PrepareDisable(current)
+	if err != nil {
+		return err
+	}
+	return s.CommitPassword(c, false)
 }

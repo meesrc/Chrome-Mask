@@ -1,10 +1,8 @@
 // Package settings holds app-level preferences that aren't tied to a profile.
 //
-// Scope note on the access password: it gates the UI at startup, nothing more.
-// profiles.json, the proxy list and every profile's cookies stay exactly as
-// readable on disk as they were — anyone with access to the folder can read them
-// without the password, or delete settings.json to clear it. It is a shoulder-
-// surfing deterrent, not encryption, and the UI says so.
+// The access password both gates the UI and, through DataKey, encrypts
+// profiles.json and proxies.json. settings.json itself is never encrypted, and
+// neither is the browser's own user-data.
 package settings
 
 import (
@@ -38,6 +36,11 @@ type Settings struct {
 	PasswordHash    string `json:"passwordHash,omitempty"` // base64
 	PasswordSalt    string `json:"passwordSalt,omitempty"` // base64
 	PasswordIters   int    `json:"passwordIters,omitempty"`
+
+	// RekeyPending is set by the write that puts a new password in force and
+	// cleared once the data files encrypted for it are in place. Found set at
+	// startup, it means the app was interrupted between the two.
+	RekeyPending bool `json:"rekeyPending,omitempty"`
 
 	// LogEnabled turns chrome-mask.log on. Off by default — and the zero value
 	// is false, so an existing settings.json stays off without migration.
@@ -105,56 +108,106 @@ func derive(password string, salt []byte, iters int) ([]byte, error) {
 	return pbkdf2.Key(sha256.New, password, salt, iters, keyLen)
 }
 
-// SetPassword enables the lock with a new password. When one is already set,
-// current must match it — otherwise anyone who walks up to an unlocked app
-// could silently change the password.
-func (s *Store) SetPassword(current, next string) error {
+// PasswordChange is a verified but not yet saved change to the access password.
+// Splitting it from the save lets the caller re-encrypt the data files first and
+// make the save the single step that decides which password is in force.
+type PasswordChange struct {
+	next Settings
+	// Key encrypts the data files under the new password; nil when the change
+	// removes the password.
+	Key []byte
+}
+
+// PreparePassword verifies current and computes the change to next, writing
+// nothing. When a password is already set, current must match it — otherwise
+// anyone who walks up to an unlocked app could silently change it.
+func (s *Store) PreparePassword(current, next string) (*PasswordChange, error) {
 	if next == "" {
-		return errors.New("password must not be empty")
+		return nil, errors.New("password must not be empty")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if s.data.PasswordEnabled && s.data.PasswordHash != "" {
 		if err := s.verifyLocked(current); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	salt := make([]byte, saltLen)
 	if _, err := rand.Read(salt); err != nil {
-		return err
+		return nil, err
 	}
-	key, err := derive(next, salt, kdfIterations)
+	hash, err := derive(next, salt, kdfIterations)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	s.data.PasswordEnabled = true
-	s.data.PasswordSalt = base64.StdEncoding.EncodeToString(salt)
-	s.data.PasswordHash = base64.StdEncoding.EncodeToString(key)
-	s.data.PasswordIters = kdfIterations
-	return s.save()
+	key, err := dataKey(next, salt, kdfIterations)
+	if err != nil {
+		return nil, err
+	}
+	return &PasswordChange{Key: key, next: Settings{
+		PasswordEnabled: true,
+		PasswordSalt:    base64.StdEncoding.EncodeToString(salt),
+		PasswordHash:    base64.StdEncoding.EncodeToString(hash),
+		PasswordIters:   kdfIterations,
+	}}, nil
 }
 
-// DisablePassword turns the lock off, requiring the current password so it
-// can't be switched off by someone who didn't know it.
-func (s *Store) DisablePassword(current string) error {
+// PrepareDisable is PreparePassword for turning the lock off. It requires the
+// current password so the lock can't be removed by someone who didn't know it.
+func (s *Store) PrepareDisable(current string) (*PasswordChange, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.data.PasswordEnabled {
-		return nil
+	if s.data.PasswordEnabled {
+		if err := s.verifyLocked(current); err != nil {
+			return nil, err
+		}
 	}
-	if err := s.verifyLocked(current); err != nil {
+	return &PasswordChange{}, nil
+}
+
+// CommitPassword saves the change. rekeying records that staged data files are
+// waiting to be moved into place; FinishRekey clears it.
+func (s *Store) CommitPassword(c *PasswordChange, rekeying bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Replace the password fields only: wiping the whole struct would silently
+	// reset unrelated preferences.
+	prev := s.data
+	s.data.PasswordEnabled = c.next.PasswordEnabled
+	s.data.PasswordSalt = c.next.PasswordSalt
+	s.data.PasswordHash = c.next.PasswordHash
+	s.data.PasswordIters = c.next.PasswordIters
+	s.data.RekeyPending = rekeying
+	if err := s.save(); err != nil {
+		// Not on disk, so not in force: memory must keep agreeing with the file.
+		s.data = prev
 		return err
 	}
-	// Clear the password fields only. Wiping the whole struct would silently
-	// reset unrelated preferences — turning the log off as a side effect of
-	// removing the password is not something the user asked for.
-	s.data = Settings{
-		LogEnabled:     s.data.LogEnabled,
-		KernelPath:     s.data.KernelPath,
-		LockWindowSize: s.data.LockWindowSize,
+	return nil
+}
+
+// RekeyPending reports whether a committed password change still has staged
+// data files to move into place.
+func (s *Store) RekeyPending() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.RekeyPending
+}
+
+// FinishRekey records that every staged data file is in place.
+func (s *Store) FinishRekey() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.data.RekeyPending {
+		return nil
 	}
-	return s.save()
+	s.data.RekeyPending = false
+	if err := s.save(); err != nil {
+		s.data.RekeyPending = true
+		return err
+	}
+	return nil
 }
 
 // LogEnabled reports whether the app should write chrome-mask.log.
@@ -249,6 +302,10 @@ func (s *Store) DataKey(password string) ([]byte, error) {
 	if iters <= 0 {
 		iters = kdfIterations
 	}
+	return dataKey(password, salt, iters)
+}
+
+func dataKey(password string, salt []byte, iters int) ([]byte, error) {
 	return secretstore.DeriveKey(password, append([]byte("chrome-mask-data-key:"), salt...), iters)
 }
 

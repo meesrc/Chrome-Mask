@@ -3,6 +3,7 @@ package proxypool
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"sync"
 
@@ -53,25 +54,56 @@ func NewStoreWithKey(path string, key []byte) (*Store, error) {
 	return s, nil
 }
 
-// SetKey switches between plaintext and encrypted and rewrites the file now.
-func (s *Store) SetKey(key []byte) error {
+// Rekey switches the file between plaintext (nil key) and encrypted, together
+// with whatever commit does. The re-encrypted copy is staged first and only
+// replaces the file once commit has succeeded, so an interruption leaves the
+// file readable with whichever password is in force — see fsutil's staged
+// files, and App.rekey for the recovery side.
+//
+// The lock is held throughout: a concurrent Put landing between staging and
+// promotion would otherwise be overwritten by the older staged copy.
+func (s *Store) Rekey(key []byte, commit func() error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.key = key
-	return s.save()
-}
-
-func (s *Store) save() error {
-	b, err := json.MarshalIndent(s.data, "", "  ")
+	b, err := s.encode(key)
 	if err != nil {
 		return err
 	}
-	if s.key != nil {
-		if b, err = secretstore.Encrypt(b, s.key); err != nil {
-			return err
-		}
+	if err := fsutil.WriteStaged(s.path, b, 0644); err != nil {
+		return err
 	}
-	return fsutil.WriteFileAtomic(s.path, b, 0644)
+	if err := commit(); err != nil {
+		_ = fsutil.DiscardStaged(s.path)
+		return err
+	}
+	// Committed: the new key is the right one from here on, even if the move
+	// below fails. In that case the staged copy stays for the next start, and
+	// any save before then writes the file itself and drops the copy.
+	s.key = key
+	if err := fsutil.PromoteStaged(s.path); err != nil {
+		log.Printf("rekey %s: staged copy not moved into place yet: %v", s.path, err)
+	}
+	return nil
+}
+
+func (s *Store) encode(key []byte) ([]byte, error) {
+	b, err := json.MarshalIndent(s.data, "", "  ")
+	if err != nil || key == nil {
+		return b, err
+	}
+	return secretstore.Encrypt(b, key)
+}
+
+func (s *Store) save() error {
+	b, err := s.encode(s.key)
+	if err != nil {
+		return err
+	}
+	if err := fsutil.WriteFileAtomic(s.path, b, 0644); err != nil {
+		return err
+	}
+	// A copy left by an unfinished Rekey is now older than the file.
+	return fsutil.DiscardStaged(s.path)
 }
 
 func (s *Store) List() []*model.Proxy {

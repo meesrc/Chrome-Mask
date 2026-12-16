@@ -16,6 +16,7 @@ import (
 
 	"github.com/ghostmask/ghostmask/internal/browser"
 	"github.com/ghostmask/ghostmask/internal/fingerprint"
+	"github.com/ghostmask/ghostmask/internal/fsutil"
 	"github.com/ghostmask/ghostmask/internal/logging"
 	"github.com/ghostmask/ghostmask/internal/migrate"
 	"github.com/ghostmask/ghostmask/internal/model"
@@ -30,6 +31,9 @@ import (
 // per-profile Chrome user-data dirs). Copying just this folder to another
 // machine — alongside chrome-mask.exe — is enough to migrate everything.
 const dataDir = "chrome-mask-data"
+
+func profilesPath() string { return filepath.Join(dataDir, "profiles.json") }
+func proxiesPath() string  { return filepath.Join(dataDir, "proxies.json") }
 
 // App is the Wails-bound root. All exported methods are callable from JS
 // as window.go.main.App.MethodName().
@@ -57,14 +61,14 @@ func (a *App) requireUnlocked() error {
 // password is set, in which case the files stay plaintext.
 func (a *App) openStores(key []byte) error {
 	store, err := profile.NewStoreWithKey(
-		filepath.Join(dataDir, "profiles.json"),
+		profilesPath(),
 		filepath.Join(dataDir, "user-data"),
 		key,
 	)
 	if err != nil {
 		return fmt.Errorf("load profiles: %w", err)
 	}
-	proxies, err := proxypool.NewStoreWithKey(filepath.Join(dataDir, "proxies.json"), key)
+	proxies, err := proxypool.NewStoreWithKey(proxiesPath(), key)
 	if err != nil {
 		return fmt.Errorf("load proxies: %w", err)
 	}
@@ -130,6 +134,13 @@ func NewApp() *App {
 	// kernel's version.txt) and before the profile store loads (the store heals
 	// stale UA versions against this value on load).
 	fingerprint.SetKernelVersion(browser.InstalledVersion())
+
+	if err := recoverRekey(set); err != nil {
+		fatalStartup("cannot finish an interrupted password change: %v\n"+
+			"No data is lost. Close anything that has files in %s open and start again.\n"+
+			"上次修改访问密码时被中断，未能自动恢复。数据没有丢失，"+
+			"请关闭占用该目录的程序后重新启动。", err, dataDir)
+	}
 
 	app := &App{settings: set}
 
@@ -775,26 +786,18 @@ func (a *App) Unlock(password string) error {
 	return nil
 }
 
-// SetAccessPassword enables the lock or changes the password, then re-encrypts
-// the data files with the key derived from the new one. `current` is required
-// once a password exists.
+// SetAccessPassword enables the lock or changes the password, re-encrypting the
+// data files with the key derived from the new one. `current` is required once a
+// password exists.
 func (a *App) SetAccessPassword(current, next string) error {
 	if err := a.requireUnlocked(); err != nil {
 		return err
 	}
-	if err := a.settings.SetPassword(current, next); err != nil {
-		return err
-	}
-	key, err := a.settings.DataKey(next)
+	change, err := a.settings.PreparePassword(current, next)
 	if err != nil {
 		return err
 	}
-	// Rewrite both files under the new key straight away; leaving them in the
-	// old state would mean the password and the data disagree.
-	if err := a.store.SetKey(key); err != nil {
-		return err
-	}
-	return a.proxies.SetKey(key)
+	return a.rekey(change)
 }
 
 // DisableAccessPassword turns the lock off and writes the data back as
@@ -803,13 +806,57 @@ func (a *App) DisableAccessPassword(current string) error {
 	if err := a.requireUnlocked(); err != nil {
 		return err
 	}
-	if err := a.settings.DisablePassword(current); err != nil {
+	if !a.settings.PasswordEnabled() {
+		return nil
+	}
+	change, err := a.settings.PrepareDisable(current)
+	if err != nil {
 		return err
 	}
-	if err := a.store.SetKey(nil); err != nil {
+	return a.rekey(change)
+}
+
+// rekey moves both data files and settings.json to a new password as one step.
+//
+// Three files cannot be replaced at once, and any mix of old and new is data no
+// single password opens. So both data files are staged first, and the write of
+// settings.json is the only thing that decides: before it the old password
+// opens everything, after it the new one does. recoverRekey finishes or undoes
+// whatever an interruption left.
+func (a *App) rekey(change *settings.PasswordChange) error {
+	err := a.store.Rekey(change.Key, func() error {
+		return a.proxies.Rekey(change.Key, func() error {
+			return a.settings.CommitPassword(change, true)
+		})
+	})
+	if err != nil {
 		return err
 	}
-	return a.proxies.SetKey(nil)
+	// The password has changed, so nothing below may report failure: the next
+	// start picks up whatever is left.
+	if fsutil.HasStaged(profilesPath()) || fsutil.HasStaged(proxiesPath()) {
+		return nil
+	}
+	if err := a.settings.FinishRekey(); err != nil {
+		log.Printf("rekey: could not clear the pending mark: %v", err)
+	}
+	return nil
+}
+
+// recoverRekey completes a password change that was interrupted after it took
+// effect, or drops the leftovers of one that never did. It needs no password:
+// the staged files are already encrypted. Must run before the stores open.
+func recoverRekey(set *settings.Store) error {
+	step := fsutil.DiscardStaged
+	if set.RekeyPending() {
+		step = fsutil.PromoteStaged
+	}
+	for _, p := range []string{profilesPath(), proxiesPath()} {
+		if err := step(p); err != nil {
+			return err
+		}
+	}
+	return set.FinishRekey()
 }
 
 // ----- Proxy pool -----------------------------------------------------------

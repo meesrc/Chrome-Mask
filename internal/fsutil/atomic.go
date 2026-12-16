@@ -26,6 +26,7 @@ func TrimBOM(b []byte) []byte {
 // truncated file. The temp file is created in the target's directory to keep
 // the rename on a single volume (cross-volume renames degrade to copy+delete).
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+	hook("write " + path)
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
 	if err != nil {
@@ -50,5 +51,6 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	if err := os.Chmod(tmpName, perm); err != nil {
 		return err
 	}
+	hook("replace " + path)
 	return os.Rename(tmpName, path)
 }
