@@ -149,7 +149,7 @@
 +  if (command_line->HasSwitch(switches::kFingerprint) &&
 +      (!command_line->HasSwitch(switches::kDisableSpoofing) ||
 +       command_line->GetSwitchValueASCII(switches::kDisableSpoofing).find("font") == std::string::npos) &&
-+      creation_params.CreationType() == kCreateFontByFamily &&
++      creation_params.CreationType() == FontFaceCreationType::kFamily &&
 +      alternate_font_name != AlternateFontName::kLastResort) {
 +
 +    const std::string requested_family = creation_params.Family().Utf8();

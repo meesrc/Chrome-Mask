@@ -16,8 +16,8 @@
  
  String GetCurrentTimezoneId() {
 +  const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
-+  if (command_line->HasSwitch(switches::kFingerprintTimezone)) {
-+    std::string timezone_str = command_line->GetSwitchValueASCII(switches::kFingerprintTimezone);
++  if (command_line->HasSwitch(::switches::kFingerprintTimezone)) {
++    std::string timezone_str = command_line->GetSwitchValueASCII(::switches::kFingerprintTimezone);
 +    if (!timezone_str.empty()) {
 +      return String::FromUtf8(timezone_str);
 +    }
@@ -33,8 +33,8 @@
 +
 +  // Apply --timezone parameter at startup
 +  const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
-+  if (command_line->HasSwitch(switches::kFingerprintTimezone)) {
-+    std::string timezone_str = command_line->GetSwitchValueASCII(switches::kFingerprintTimezone);
++  if (command_line->HasSwitch(::switches::kFingerprintTimezone)) {
++    std::string timezone_str = command_line->GetSwitchValueASCII(::switches::kFingerprintTimezone);
 +    if (!timezone_str.empty()) {
 +      SetIcuTimeZoneAndNotifyV8(String::FromUtf8(timezone_str));
 +    }
@@ -50,8 +50,8 @@
 +  const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
 +  String actual_timezone_id;
 +
-+  if (command_line->HasSwitch(switches::kFingerprintTimezone)) {
-+    std::string timezone_str = command_line->GetSwitchValueASCII(switches::kFingerprintTimezone);
++  if (command_line->HasSwitch(::switches::kFingerprintTimezone)) {
++    std::string timezone_str = command_line->GetSwitchValueASCII(::switches::kFingerprintTimezone);
 +    if (!timezone_str.empty()) {
 +      actual_timezone_id = String::FromUtf8(timezone_str);
 +    } else {

@@ -38,7 +38,7 @@
 +      size_t row_bytes = image_info.minRowBytes();
 +      size_t buffer_size = image_info.computeMinByteSize();
 +
-+      if (buffer_size > 0 && buffer_size <= partition_alloc::MaxDirectMapped()) {
++      if (buffer_size > 0 && buffer_size <= partition_alloc::MaxAllocationSize()) {
 +        std::vector<uint8_t> pixel_buffer(buffer_size);
 +
 +        // 从原始图像读取像素数据到我们的副本中

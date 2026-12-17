@@ -3,7 +3,8 @@
 基座是**官方 [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium)
 `151.0.7922.71-1`**（BSD 3-Clause，版权见 `licenses/ungoogled-chromium.txt`）。
 
-> **2026-12-17：补丁已移植到 `159.0.8154.107`，还没有编译验证。** 已确认能以零容差应用，新增代码逐行对过。
+> **2026-12-17：补丁已移植到 `159.0.8154.107`，Windows 版已编译通过并在本机测过。** 与编译用的源码零容差双向核对一致。
+> 常用网站、商店扩展安装、旧窗口升级和真实显卡上的 WebGL 还没测。
 > 现有的 151 内核对应 `main` 分支上的那一套补丁。
 >
 > 159.0.8154.107 含 236 个安全修复，ungoogled-chromium 还没打标签。基座用待合并的更新：
