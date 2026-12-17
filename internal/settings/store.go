@@ -54,10 +54,15 @@ type Settings struct {
 	LockWindowSize *bool `json:"lockWindowSize,omitempty"`
 
 	// KernelPath selects which browser build to launch: a directory or the
-	// executable itself. Empty — the default — means the managed download in
-	// fp-chromium/. Explicit rather than auto-detected, so a self-built kernel
+	// executable itself. Empty — the default — means the official kernel named by
+	// KernelVersion. Explicit rather than auto-detected, so a self-built kernel
 	// left on disk cannot silently change which browser every profile runs.
 	KernelPath string `json:"kernelPath,omitempty"`
+
+	// KernelVersion is the official kernel the user picked. Empty means never
+	// picked, which keeps an existing install on the kernel it already has. Kept
+	// while KernelPath overrides it.
+	KernelVersion string `json:"kernelVersion,omitempty"`
 }
 
 type Store struct {
@@ -270,6 +275,27 @@ func (s *Store) SetKernelPath(p string) error {
 	}
 	s.data.KernelPath = p
 	return s.save()
+}
+
+// KernelVersion returns the chosen official kernel, or "" when none was chosen.
+func (s *Store) KernelVersion() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.KernelVersion
+}
+
+// SetKernelVersion selects an official kernel, dropping any KernelPath in the
+// same write.
+func (s *Store) SetKernelVersion(v string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prev := s.data
+	s.data.KernelPath, s.data.KernelVersion = "", v
+	if err := s.save(); err != nil {
+		s.data = prev
+		return err
+	}
+	return nil
 }
 
 // Verify checks a password attempt.

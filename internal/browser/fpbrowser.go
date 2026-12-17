@@ -15,29 +15,26 @@
 package browser
 
 import (
-	"archive/zip"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/ghostmask/ghostmask/internal/fsutil"
 )
 
 const (
-	fpRepoLatest = "https://api.github.com/repos/adryfish/fingerprint-chromium/releases/latest"
-	fpDirName    = "fp-chromium"
-	fpVersionFil = "version.txt"
+	// fpDirName held the one official kernel older versions of the app managed.
+	// It is still used where it exists, never written to or moved.
+	fpDirName = "fp-chromium"
+	// kernelsDirName holds official kernels, one directory per version.
+	kernelsDirName = "fp-kernels"
+	// stagingDirName, inside it, is where a download is checked and unpacked. A
+	// kernel directory only ever appears complete, by rename.
+	stagingDirName = ".staging"
+	fpVersionFil   = "version.txt"
 
 	// customDirName is the conventional home for a self-built kernel. It is NOT
 	// used automatically — the user selects it in settings — so the managed
@@ -68,28 +65,92 @@ type Caps struct {
 
 func customDir() string { return filepath.Join(dataRoot, customDirName) }
 
-// kernelOverride is the user's explicit kernel choice from settings: a
-// directory holding a build, or the executable itself. Empty means the managed
-// download. Guarded because the settings page can change it while a launch is
-// in flight.
-var kernelOverride struct {
-	mu   sync.RWMutex
-	path string
+// kernelChoice is the user's kernel from settings: a directory or executable of
+// their own, else an official version. Both empty means never chosen. Guarded
+// because the settings page can change it while a launch is in flight.
+var kernelChoice struct {
+	mu      sync.RWMutex
+	path    string
+	version string
 }
 
-// SetKernelPath selects which kernel to launch. Empty restores the managed
-// fp-chromium install.
+// SetKernelPath selects a kernel outside the app's management. Empty goes back
+// to the official version chosen with SetKernelVersion.
 func SetKernelPath(p string) {
-	kernelOverride.mu.Lock()
-	defer kernelOverride.mu.Unlock()
-	kernelOverride.path = strings.TrimSpace(p)
+	kernelChoice.mu.Lock()
+	defer kernelChoice.mu.Unlock()
+	kernelChoice.path = strings.TrimSpace(p)
 }
 
 // KernelPath returns the configured override, or "".
 func KernelPath() string {
-	kernelOverride.mu.RLock()
-	defer kernelOverride.mu.RUnlock()
-	return kernelOverride.path
+	kernelChoice.mu.RLock()
+	defer kernelChoice.mu.RUnlock()
+	return kernelChoice.path
+}
+
+// SetKernelVersion selects which official kernel to use. Empty means never
+// chosen: the install an older app left behind, else the recommended one.
+func SetKernelVersion(v string) {
+	kernelChoice.mu.Lock()
+	defer kernelChoice.mu.Unlock()
+	kernelChoice.version = strings.TrimSpace(v)
+}
+
+func kernelVersionChoice() string {
+	kernelChoice.mu.RLock()
+	defer kernelChoice.mu.RUnlock()
+	return kernelChoice.version
+}
+
+func kernelsDir() string { return filepath.Join(dataRoot, kernelsDirName) }
+
+// officialDir is where the given official version lives, or would be installed.
+func officialDir(version string) string {
+	d := filepath.Join(kernelsDir(), version)
+	if findBrowserBinary(d) == "" && findBrowserBinary(fpDir()) != "" && versionIn(fpDir()) == version {
+		return fpDir()
+	}
+	return d
+}
+
+// managedDir is the directory of the official kernel in use.
+func managedDir() string {
+	if v := kernelVersionChoice(); v != "" {
+		return officialDir(v)
+	}
+	if findBrowserBinary(fpDir()) != "" {
+		return fpDir()
+	}
+	return officialDir(RecommendedKernel())
+}
+
+// versionIn reports the version of the kernel under dir, or "". The executable
+// is believed over version.txt, which is written by hand for a self-built
+// kernel and missing from a build the user merely pointed at.
+func versionIn(dir string) string {
+	if bin := findBrowserBinary(dir); bin != "" {
+		if v := binaryVersion(bin); v != "" {
+			return v
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(dir, fpVersionFil))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(fsutil.TrimBOM(b)))
+}
+
+// VersionAt reports the version of the kernel at path, a directory or an
+// executable, or "" when unknown.
+func VersionAt(path string) string {
+	if st, err := os.Stat(path); err == nil && !st.IsDir() {
+		if v := binaryVersion(path); v != "" {
+			return v
+		}
+		path = filepath.Dir(path)
+	}
+	return versionIn(path)
 }
 
 // selectedBinaryPath resolves the chosen kernel to an executable, or "" when
@@ -98,7 +159,7 @@ func KernelPath() string {
 func selectedBinaryPath() string {
 	p := KernelPath()
 	if p == "" {
-		return fpBinaryPath()
+		return findBrowserBinary(managedDir())
 	}
 	st, err := os.Stat(p)
 	if err != nil {
@@ -119,14 +180,16 @@ func kernelRoot() string {
 		}
 		return p
 	}
-	return fpDir()
+	return managedDir()
 }
 
 // KernelCaps reports what the kernel in use can do. Read from the selected
 // kernel's directory, so switching back to the managed install immediately
 // stops the extra flags — capabilities belong to a build, not to the app.
-func KernelCaps() Caps {
-	b, err := os.ReadFile(filepath.Join(kernelRoot(), capsFileName))
+func KernelCaps() Caps { return capsIn(kernelRoot()) }
+
+func capsIn(dir string) Caps {
+	b, err := os.ReadFile(filepath.Join(dir, capsFileName))
 	if err != nil {
 		return Caps{}
 	}
@@ -146,52 +209,97 @@ func KernelCaps() Caps {
 
 // KernelChoice describes one selectable kernel for the settings page.
 type KernelChoice struct {
-	Path     string `json:"path"`    // "" for the managed install
-	Kind     string `json:"kind"`    // "managed", "custom" or "path"; the UI names it
-	Version  string `json:"version"` // from version.txt, "" when unknown
-	Caps     Caps   `json:"caps"`
-	Present  bool   `json:"present"`  // a runnable binary was found
-	Selected bool   `json:"selected"` // currently in use
+	Kind        string `json:"kind"`        // "official", "custom" or "path"; the UI names it
+	Path        string `json:"path"`        // "" for an official kernel, which goes by version
+	Version     string `json:"version"`     // "" when unknown
+	Size        int64  `json:"size"`        // download size, 0 when it cannot be downloaded
+	Recommended bool   `json:"recommended"` // what a fresh install gets
+	Tested      bool   `json:"tested"`      // listed in testedKernels
+	Caps        Caps   `json:"caps"`
+	Present     bool   `json:"present"`  // a runnable binary was found
+	Selected    bool   `json:"selected"` // currently chosen
 }
 
-// KernelChoices lists the managed install plus the conventional self-built
-// location, so the common case needs no path typing.
+// KernelChoices lists the tested releases, any other official kernel already on
+// disk, and the self-built ones.
 func KernelChoices() []KernelChoice {
 	cur := KernelPath()
-	describe := func(path, kind string, dir string) KernelChoice {
-		c := KernelChoice{Path: path, Kind: kind, Selected: cur == path}
-		c.Present = findBrowserBinary(dir) != ""
-		if b, err := os.ReadFile(filepath.Join(dir, fpVersionFil)); err == nil {
-			c.Version = strings.TrimSpace(string(fsutil.TrimBOM(b)))
+	inUse := kernelVersionChoice()
+	if inUse == "" {
+		if inUse = RecommendedKernel(); findBrowserBinary(fpDir()) != "" {
+			inUse = versionIn(fpDir())
 		}
-		if b, err := os.ReadFile(filepath.Join(dir, capsFileName)); err == nil {
-			for _, line := range strings.Split(string(fsutil.TrimBOM(b)), "\n") {
-				switch strings.ToLower(strings.TrimSpace(line)) {
-				case "screen-spoofing":
-					c.Caps.ScreenSpoofing = true
-				case "translate":
-					c.Caps.Translate = true
-				}
+	}
+
+	var out []KernelChoice
+	listed := map[string]bool{}
+	official := func(version string) *KernelChoice {
+		listed[version] = true
+		dir := officialDir(version)
+		out = append(out, KernelChoice{
+			Kind: "official", Version: version, Caps: capsIn(dir),
+			Present:  findBrowserBinary(dir) != "",
+			Selected: cur == "" && version == inUse,
+		})
+		return &out[len(out)-1]
+	}
+	for _, r := range catalog() {
+		c := official(r.Version)
+		c.Tested, c.Size, c.Recommended = true, r.Size, r.Recommended
+	}
+	// Kernels from before this list existed, or since dropped from it, stay
+	// usable: replacing someone's working kernel is their decision.
+	if findBrowserBinary(fpDir()) != "" {
+		if v := versionIn(fpDir()); !listed[v] {
+			official(v)
+		}
+	}
+	if entries, err := os.ReadDir(kernelsDir()); err == nil {
+		for _, e := range entries {
+			v := e.Name()
+			if e.IsDir() && v != stagingDirName && !listed[v] &&
+				findBrowserBinary(filepath.Join(kernelsDir(), v)) != "" {
+				official(v)
 			}
 		}
-		return c
 	}
-	out := []KernelChoice{describe("", "managed", fpDir())}
+	// The chosen version must appear even when its files are gone, or the page
+	// would show some other kernel as the one in use.
+	if cur == "" && inUse != "" && !listed[inUse] {
+		official(inUse)
+	}
+
+	own := func(path, kind string) {
+		out = append(out, KernelChoice{
+			Kind: kind, Path: path, Version: VersionAt(path), Caps: capsIn(path),
+			Present: findBrowserBinary(path) != "" || isFile(path), Selected: cur == path,
+		})
+	}
 	if cd := customDir(); findBrowserBinary(cd) != "" {
-		out = append(out, describe(cd, "custom", cd))
+		own(cd, "custom")
 	}
-	// A path pointing somewhere else entirely still has to appear as selected,
-	// or the settings page would show the managed install as active while the
-	// browser launches from elsewhere.
-	if cur != "" && cur != customDir() {
-		out = append(out, describe(cur, "path", cur))
+	if cur != "" && (cur != customDir() || findBrowserBinary(customDir()) == "") {
+		own(cur, "path")
 	}
 	return out
 }
 
+func isFile(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && !st.IsDir()
+}
+
+// OfficialKernelInstalled reports whether the given official version is on disk.
+func OfficialKernelInstalled(version string) bool {
+	if version == "" {
+		return findBrowserBinary(fpDir()) != ""
+	}
+	return findBrowserBinary(officialDir(version)) != ""
+}
+
 // fpBinaryNames lists the main executable file name per OS. The Windows zip
 // and the macOS dmg both extract to a tree containing this; on Linux we ship
-// the AppImage, which IS the executable (see fpAssetPattern).
+// the AppImage, which IS the executable.
 func fpBinaryNames() []string {
 	switch runtime.GOOS {
 	case "windows":
@@ -204,47 +312,14 @@ func fpBinaryNames() []string {
 	return nil
 }
 
-// fpAssetPattern returns the regex matching the right release asset for the
-// current OS+arch. Upstream asset names look like:
-//
-//	ungoogled-chromium_148.0.7778.215-1.1_windows_x64.zip
-//	ungoogled-chromium_148.0.7778.215-1.1_installer_x64.exe   (skipped — installer)
-//	ungoogled-chromium-148.0.7778.215-1-x86_64.AppImage
-//	ungoogled-chromium-148.0.7778.215-1-x86_64_linux.tar.xz   (skipped — needs xz)
-//	ungoogled-chromium_148.0.7778.215-1.1_macos.dmg
-//
-// On Linux we deliberately prefer the AppImage over the tar.xz: it is a single
-// self-contained executable, so no xz decompressor dependency is needed.
-func fpAssetPattern() *regexp.Regexp {
-	var p string
-	switch runtime.GOOS {
-	case "windows":
-		p = `(?i)windows[_-]x64\.zip$`
-	case "darwin":
-		p = `(?i)macos.*\.dmg$`
-	case "linux":
-		p = `(?i)x86_64\.AppImage$`
-	default:
-		p = `$^` // matches nothing
-	}
-	return regexp.MustCompile(p)
-}
-
 // dataRoot is where portable data lives. SetDataRoot must be called before any
 // other function in this package.
 var dataRoot = "chrome-mask-data"
 
-var installMu sync.Mutex
-
-// SetDataRoot configures where fp-chromium/ lives. Call once at startup.
+// SetDataRoot configures where the kernels live. Call once at startup.
 func SetDataRoot(p string) { dataRoot = p }
 
 func fpDir() string { return filepath.Join(dataRoot, fpDirName) }
-
-// fpBinaryPath locates the Chromium executable inside fpDir. Walks the tree
-// because the archive extracts into a versioned subdirectory. Returns "" when
-// not installed.
-func fpBinaryPath() string { return findBrowserBinary(fpDir()) }
 
 // findBrowserBinary locates the Chromium executable anywhere under root,
 // walking because every distribution shape (versioned subdirectory, .app
@@ -301,8 +376,7 @@ type FPStatus struct {
 	// stating the upstream limitations unconditionally — a self-built kernel
 	// makes the "screen.* cannot be spoofed" note simply untrue.
 	Caps Caps `json:"caps"`
-	// Custom is true when the kernel came from chromium-kernel/ rather than
-	// the managed download.
+	// Custom is true for a kernel that is not one of the official downloads.
 	Custom bool `json:"custom"`
 }
 
@@ -325,22 +399,11 @@ func GetFPStatus() FPStatus {
 // machine's Chrome install — is the single source of truth for the version a
 // Profile's UA should claim, so it has to follow the same precedence as the
 // binary: a self-built kernel wins over a managed download.
-//
-// Read from the executable itself where possible. version.txt is written by
-// hand for a self-built kernel and is missing altogether from a build the user
-// merely pointed at, and a wrong answer here makes every window contradict
-// itself.
 func InstalledVersion() string {
-	if bin := selectedBinaryPath(); bin != "" {
-		if v := binaryVersion(bin); v != "" {
-			return v
-		}
+	if p := KernelPath(); p != "" {
+		return VersionAt(p)
 	}
-	b, err := os.ReadFile(filepath.Join(kernelRoot(), fpVersionFil))
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(fsutil.TrimBOM(b)))
+	return versionIn(managedDir())
 }
 
 // InstalledMajor returns the kernel's major version as an int (148), or 0 when
@@ -357,248 +420,4 @@ func majorOf(v string) int {
 		return 0
 	}
 	return n
-}
-
-// Progress fires during long-running install phases.
-type Progress func(phase string, done, total int64)
-
-type releaseAsset struct {
-	Name               string `json:"name"`
-	BrowserDownloadURL string `json:"browser_download_url"`
-	Size               int64  `json:"size"`
-}
-
-type releaseInfo struct {
-	TagName    string         `json:"tag_name"`
-	Prerelease bool           `json:"prerelease"`
-	Assets     []releaseAsset `json:"assets"`
-}
-
-// InstallFPBrowser downloads + installs the latest fingerprint-chromium build
-// for the current OS+arch. Idempotent: returns the existing binary path if
-// already installed.
-func InstallFPBrowser(progress Progress) (string, error) {
-	installMu.Lock()
-	defer installMu.Unlock()
-
-	if exe := fpBinaryPath(); exe != "" {
-		return exe, nil
-	}
-	dir := fpDir()
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return "", err
-	}
-
-	report(progress, "fetch-release", 0, 0)
-	rel, asset, err := findLatestRelease()
-	if err != nil {
-		return "", fmt.Errorf("fetch release: %w", err)
-	}
-
-	archivePath := filepath.Join(dir, asset.Name)
-	report(progress, "download", 0, asset.Size)
-	if err := downloadFile(asset.BrowserDownloadURL, archivePath, progress); err != nil {
-		_ = os.Remove(archivePath)
-		return "", fmt.Errorf("download: %w", err)
-	}
-
-	report(progress, "extract", 0, 0)
-	if err := installArchive(archivePath, dir); err != nil {
-		return "", fmt.Errorf("extract: %w", err)
-	}
-
-	// The release tag IS the Chromium version (e.g. "148.0.7778.215").
-	_ = os.WriteFile(filepath.Join(dir, fpVersionFil), []byte(rel.TagName), 0644)
-
-	exe := fpBinaryPath()
-	if exe == "" {
-		return "", errors.New("chromium binary not found after extract")
-	}
-	if runtime.GOOS != "windows" {
-		_ = os.Chmod(exe, 0755)
-	}
-	report(progress, "done", asset.Size, asset.Size)
-	return exe, nil
-}
-
-// installArchive unpacks the downloaded asset. The AppImage case is a no-op:
-// the file is already the executable, so we keep it in place rather than
-// deleting it like we do for the zip/dmg.
-func installArchive(archivePath, dir string) error {
-	lower := strings.ToLower(archivePath)
-	switch {
-	case strings.HasSuffix(lower, ".appimage"):
-		return os.Chmod(archivePath, 0755)
-	case strings.HasSuffix(lower, ".zip"):
-		if err := unzip(archivePath, dir); err != nil {
-			return err
-		}
-		return os.Remove(archivePath)
-	case strings.HasSuffix(lower, ".dmg"):
-		if err := extractDMG(archivePath, dir); err != nil {
-			return err
-		}
-		return os.Remove(archivePath)
-	}
-	return fmt.Errorf("unsupported archive type: %s", filepath.Base(archivePath))
-}
-
-// extractDMG mounts the disk image with hdiutil, copies the .app bundle out,
-// then detaches. macOS-only; hdiutil is part of the base system.
-func extractDMG(dmgPath, dir string) error {
-	mountPoint, err := os.MkdirTemp("", "cm-dmg-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(mountPoint)
-
-	attach := exec.Command("hdiutil", "attach", dmgPath,
-		"-mountpoint", mountPoint, "-nobrowse", "-quiet")
-	if out, err := attach.CombinedOutput(); err != nil {
-		return fmt.Errorf("hdiutil attach: %w: %s", err, out)
-	}
-	defer func() {
-		_ = exec.Command("hdiutil", "detach", mountPoint, "-quiet").Run()
-	}()
-
-	entries, err := os.ReadDir(mountPoint)
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		if !strings.HasSuffix(e.Name(), ".app") {
-			continue
-		}
-		src := filepath.Join(mountPoint, e.Name())
-		dst := filepath.Join(dir, e.Name())
-		if out, err := exec.Command("cp", "-R", src, dst).CombinedOutput(); err != nil {
-			return fmt.Errorf("copy app bundle: %w: %s", err, out)
-		}
-		return nil
-	}
-	return errors.New("no .app bundle found in dmg")
-}
-
-func report(p Progress, phase string, done, total int64) {
-	if p != nil {
-		p(phase, done, total)
-	}
-}
-
-// findLatestRelease returns the newest release that ships an asset matching the
-// current platform. /releases/latest already excludes prereleases upstream.
-func findLatestRelease() (*releaseInfo, *releaseAsset, error) {
-	req, _ := http.NewRequest("GET", fpRepoLatest, nil)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "chrome-mask")
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return nil, nil, fmt.Errorf("http %d", resp.StatusCode)
-	}
-	var rel releaseInfo
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		return nil, nil, err
-	}
-	pat := fpAssetPattern()
-	for i := range rel.Assets {
-		if pat.MatchString(rel.Assets[i].Name) {
-			return &rel, &rel.Assets[i], nil
-		}
-	}
-	return nil, nil, fmt.Errorf("release %s ships no asset matching %s", rel.TagName, pat.String())
-}
-
-func downloadFile(url, dst string, progress Progress) error {
-	client := &http.Client{Timeout: 30 * time.Minute}
-	resp, err := client.Get(url)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("http %d", resp.StatusCode)
-	}
-	total := resp.ContentLength
-
-	tmp := dst + ".part"
-	f, err := os.Create(tmp)
-	if err != nil {
-		return err
-	}
-	buf := make([]byte, 256*1024)
-	var done, lastReport int64
-	for {
-		n, rerr := resp.Body.Read(buf)
-		if n > 0 {
-			if _, werr := f.Write(buf[:n]); werr != nil {
-				f.Close()
-				return werr
-			}
-			done += int64(n)
-			if done-lastReport >= 1024*1024 {
-				report(progress, "download", done, total)
-				lastReport = done
-			}
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			f.Close()
-			return rerr
-		}
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp, dst)
-}
-
-func unzip(src, dst string) error {
-	r, err := zip.OpenReader(src)
-	if err != nil {
-		return err
-	}
-	defer r.Close()
-	dstClean := filepath.Clean(dst)
-	for _, f := range r.File {
-		target := filepath.Join(dst, f.Name)
-		if target != dstClean &&
-			!strings.HasPrefix(target, dstClean+string(os.PathSeparator)) {
-			return fmt.Errorf("illegal path in archive: %s", f.Name)
-		}
-		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(target, f.Mode()); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
-			return err
-		}
-		if err := writeZipEntry(f, target); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func writeZipEntry(f *zip.File, target string) error {
-	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode())
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-	rc, err := f.Open()
-	if err != nil {
-		return err
-	}
-	defer rc.Close()
-	_, err = io.Copy(out, rc)
-	return err
 }

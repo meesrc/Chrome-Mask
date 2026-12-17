@@ -14,6 +14,10 @@ export function ApplyDevice(arg1, arg2) {
   return window['go']['main']['App']['ApplyDevice'](arg1, arg2);
 }
 
+export function CancelKernelInstall() {
+  return window['go']['main']['App']['CancelKernelInstall']();
+}
+
 export function CloneProfile(arg1, arg2) {
   return window['go']['main']['App']['CloneProfile'](arg1, arg2);
 }
@@ -86,8 +90,8 @@ export function ImportProxiesBulk(arg1) {
   return window['go']['main']['App']['ImportProxiesBulk'](arg1);
 }
 
-export function InstallFPBrowser() {
-  return window['go']['main']['App']['InstallFPBrowser']();
+export function InstallKernel(arg1) {
+  return window['go']['main']['App']['InstallKernel'](arg1);
 }
 
 export function IsLocked() {
@@ -100,6 +104,10 @@ export function IsRunning(arg1) {
 
 export function JSLog(arg1) {
   return window['go']['main']['App']['JSLog'](arg1);
+}
+
+export function KernelConflicts(arg1, arg2) {
+  return window['go']['main']['App']['KernelConflicts'](arg1, arg2);
 }
 
 export function LaunchProfile(arg1) {
@@ -124,6 +132,10 @@ export function PreviewSystemProfile(arg1) {
 
 export function ReorderProfiles(arg1) {
   return window['go']['main']['App']['ReorderProfiles'](arg1);
+}
+
+export function SelectKernel(arg1) {
+  return window['go']['main']['App']['SelectKernel'](arg1);
 }
 
 export function SetAccessPassword(arg1, arg2) {

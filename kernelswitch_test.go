@@ -74,3 +74,58 @@ func TestSwitchingKernelWhileLockedDoesNotCrash(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The choice survives a restart, changes the version profiles claim, and a
+// refused switch changes nothing.
+func TestSelectingAnOfficialKernel(t *testing.T) {
+	inTempWorkdir(t)
+	_, prev := fingerprint.KernelVersion()
+	t.Cleanup(func() {
+		fingerprint.SetKernelVersion(prev)
+		browser.SetKernelPath("")
+		browser.SetKernelVersion("")
+	})
+	writeKernel(t, filepath.Join(dataDir, "fp-chromium"), "148.0.0.1")
+	writeKernel(t, filepath.Join(dataDir, "fp-kernels", "150.0.0.1"), "150.0.0.1")
+
+	app := NewApp()
+	p := fingerprint.Random("Shop A")
+	p.UserDataDir = filepath.Join(t.TempDir(), "data")
+	if err := os.MkdirAll(p.UserDataDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.store.Put(p); err != nil {
+		t.Fatal(err)
+	}
+	claims := func(when, want string) {
+		t.Helper()
+		for _, a := range []*App{app, NewApp()} {
+			if got := a.GetProfiles()[0].BrowserFullVersion; got != want {
+				t.Errorf("%s: profile claims %s, want %s", when, got, want)
+			}
+		}
+	}
+	claims("before any choice", "148.0.0.1")
+	if err := app.SelectKernel("150.0.0.1"); err != nil {
+		t.Fatal(err)
+	}
+	claims("after switching", "150.0.0.1")
+
+	if err := os.WriteFile(filepath.Join(p.UserDataDir, "Last Version"), []byte("150.0.0.1"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.KernelConflicts("", "148.0.0.1"); len(got) != 1 || got[0] != "Shop A" {
+		t.Errorf("conflicts with 148 = %v, want the window", got)
+	}
+	if got := app.KernelConflicts(filepath.Join(dataDir, "fp-chromium"), ""); len(got) != 1 {
+		t.Errorf("conflicts by path = %v, want the window", got)
+	}
+	if got := app.KernelConflicts("", "150.0.0.1"); len(got) != 0 {
+		t.Errorf("conflicts with 150 = %v, want none", got)
+	}
+
+	if app.SelectKernel("151.0.0.1") == nil || app.InstallKernel("151.0.0.1") == nil {
+		t.Error("an unknown version was accepted")
+	}
+	claims("after refused switches", "150.0.0.1")
+}

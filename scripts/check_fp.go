@@ -1,13 +1,14 @@
 //go:build ignore
 
 // Run: go run scripts/check_fp.go          — report install status only
-// Run: go run scripts/check_fp.go -install — download the kernel if missing
+// Run: go run scripts/check_fp.go -install — download the recommended kernel if missing
 //
 // Verifies the managed fingerprint-chromium is discoverable by the same
 // resolver the launcher uses at runtime, and that the binary actually runs.
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os/exec"
@@ -24,14 +25,14 @@ func main() {
 
 	if *doInstall {
 		lastPhase := ""
-		path, err := browser.InstallFPBrowser(func(phase string, done, total int64) {
+		err := browser.InstallKernel(context.Background(), browser.RecommendedKernel(), func(phase string, done, total int64) {
 			if phase != lastPhase {
 				fmt.Printf("\n[%s] ", phase)
 				lastPhase = phase
 			}
 			if total > 0 && phase == "download" {
 				fmt.Printf("\r[download] %d/%d MB (%.0f%%)   ",
-					done/1024/1024, total/1024/1024, float64(done)/float64(total)*100)
+					done/1_000_000, total/1_000_000, float64(done)/float64(total)*100)
 			}
 		})
 		fmt.Println()
@@ -39,7 +40,6 @@ func main() {
 			fmt.Printf("install failed: %v\n", err)
 			return
 		}
-		fmt.Printf("installed at %s\n", path)
 	}
 
 	s := browser.GetFPStatus()

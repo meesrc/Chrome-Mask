@@ -11,6 +11,8 @@ export function AddProxyParts(arg1:string,arg2:string,arg3:string,arg4:string,ar
 
 export function ApplyDevice(arg1:string,arg2:string):Promise<fingerprint.DeviceBundle>;
 
+export function CancelKernelInstall():Promise<void>;
+
 export function CloneProfile(arg1:string,arg2:string):Promise<model.Profile>;
 
 export function CreateFromPreview(arg1:model.Profile):Promise<model.Profile>;
@@ -47,13 +49,15 @@ export function ImportBundleDialog(arg1:string):Promise<main.MigrateResult>;
 
 export function ImportProxiesBulk(arg1:string):Promise<main.BulkImportResult>;
 
-export function InstallFPBrowser():Promise<string>;
+export function InstallKernel(arg1:string):Promise<void>;
 
 export function IsLocked():Promise<boolean>;
 
 export function IsRunning(arg1:string):Promise<boolean>;
 
 export function JSLog(arg1:string):Promise<void>;
+
+export function KernelConflicts(arg1:string,arg2:string):Promise<Array<string>>;
 
 export function LaunchProfile(arg1:string):Promise<void>;
 
@@ -66,6 +70,8 @@ export function PreviewProfile(arg1:string,arg2:string):Promise<model.Profile>;
 export function PreviewSystemProfile(arg1:fingerprint.HostEnv):Promise<model.Profile>;
 
 export function ReorderProfiles(arg1:Array<string>):Promise<void>;
+
+export function SelectKernel(arg1:string):Promise<void>;
 
 export function SetAccessPassword(arg1:string,arg2:string):Promise<void>;
 

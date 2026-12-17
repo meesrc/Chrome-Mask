@@ -84,6 +84,11 @@ func checkProfileVersion(userDataDir, kernelVersion string) error {
 	return &ProfileVersionError{ProfileVersion: written, KernelVersion: kernelVersion}
 }
 
+// CanOpen reports whether a kernel of this version can open the profile.
+func CanOpen(userDataDir, kernelVersion string) bool {
+	return checkProfileVersion(userDataDir, kernelVersion) == nil
+}
+
 // compareVersions orders dotted numeric versions: -1, 0 or 1. Non-numeric
 // components compare as 0, and a missing component counts as 0, so "144" and
 // "144.0.0.0" are equal.

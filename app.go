@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ghostmask/ghostmask/internal/browser"
@@ -45,6 +46,9 @@ type App struct {
 	store    *profile.Store
 	proxies  *proxypool.Store
 	settings *settings.Store
+
+	installMu     sync.Mutex
+	installCancel context.CancelFunc // nil when no kernel download is running
 }
 
 // ErrLocked is returned by every data call made before the access password has
@@ -129,6 +133,7 @@ func NewApp() *App {
 	// Which kernel to launch. Applied before the version seed below, because
 	// that reads version.txt from whichever kernel is selected.
 	browser.SetKernelPath(set.KernelPath())
+	browser.SetKernelVersion(set.KernelVersion())
 
 	// Seed the version every profile fingerprint claims from the selected
 	// kernel itself. Must happen after the kernel choice (it reads that
@@ -424,26 +429,49 @@ func (a *App) IsRunning(id string) bool { return browser.Running(id) }
 // decide whether to gate profile launches behind an install prompt.
 func (a *App) FPBrowserStatus() browser.FPStatus { return browser.GetFPStatus() }
 
-// InstallFPBrowser downloads and installs the latest fingerprint-chromium
-// build for this OS/arch into chrome-mask-data/fp-chromium (~150-260MB
-// download). Emits "fp:progress" events {phase, done, total} so the UI can
-// render a progress bar. Returns the resolved browser path. Idempotent.
-func (a *App) InstallFPBrowser() (string, error) {
-	path, err := browser.InstallFPBrowser(func(phase string, done, total int64) {
+// InstallKernel downloads a tested official kernel and switches to it. On any
+// failure, cancelling included, the kernel in use stays as it was. Emits
+// "fp:progress" events {phase, done, total}.
+func (a *App) InstallKernel(version string) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a.installMu.Lock()
+	if a.installCancel != nil {
+		a.installMu.Unlock()
+		return uierr.New("kernelBusy")
+	}
+	a.installCancel = cancel
+	a.installMu.Unlock()
+	defer func() {
+		a.installMu.Lock()
+		a.installCancel = nil
+		a.installMu.Unlock()
+	}()
+
+	err := browser.InstallKernel(ctx, version, func(phase string, done, total int64) {
+		if a.ctx == nil { // no window to report to, as in tests
+			return
+		}
 		wruntime.EventsEmit(a.ctx, "fp:progress", map[string]any{
 			"phase": phase,
 			"done":  done,
 			"total": total,
 		})
 	})
-	if err == nil {
-		// Profiles existing and new should claim the version we just installed
-		// rather than the pre-install default.
-		if serr := a.syncKernelVersion(); serr != nil {
-			log.Printf("kernel installed, but profiles were not saved with its version: %v", serr)
-		}
+	if err != nil {
+		log.Printf("kernel %s not installed: %v", version, err)
+		return err
 	}
-	return path, err
+	return a.SelectKernel(version)
+}
+
+// CancelKernelInstall stops the running download, if any.
+func (a *App) CancelKernelInstall() {
+	a.installMu.Lock()
+	defer a.installMu.Unlock()
+	if a.installCancel != nil {
+		a.installCancel()
+	}
 }
 
 // Returns map of id -> running for bulk UI refresh.
@@ -750,8 +778,41 @@ func (a *App) SetLogEnabled(on bool) error {
 // GetKernelChoices lists the selectable browser kernels for the settings page.
 func (a *App) GetKernelChoices() []browser.KernelChoice { return browser.KernelChoices() }
 
-// SetKernelPath switches which browser build profiles launch. Empty selects the
-// managed download. Takes effect on the next launch; windows already open keep
+// SelectKernel switches to an official kernel already on disk.
+func (a *App) SelectKernel(version string) error {
+	if !browser.OfficialKernelInstalled(version) {
+		return browser.ErrBrowserNotInstalled
+	}
+	if err := a.settings.SetKernelVersion(version); err != nil {
+		return err
+	}
+	browser.SetKernelPath("")
+	browser.SetKernelVersion(version)
+	browser.ResetGPUProbe()
+	return a.syncKernelVersion()
+}
+
+// KernelConflicts names the windows that could not be opened after switching to
+// the kernel at path or, with path empty, to the official version: a newer
+// kernel has written their data.
+func (a *App) KernelConflicts(path, version string) []string {
+	names := []string{}
+	if a.store == nil {
+		return names
+	}
+	if path != "" {
+		version = browser.VersionAt(path)
+	}
+	for _, p := range a.store.List() {
+		if !browser.CanOpen(p.UserDataDir, version) {
+			names = append(names, p.Name)
+		}
+	}
+	return names
+}
+
+// SetKernelPath switches to a kernel of the user's own. Empty goes back to the
+// official kernel chosen before. Takes effect on the next launch; windows already open keep
 // the kernel they started with.
 //
 // The claimed Chrome version follows the kernel, so switching also re-seeds it
