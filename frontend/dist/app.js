@@ -890,6 +890,17 @@ function countryName(tag) {
   } catch (e) { return region; }
 }
 
+// A proxy test reports the country as a code ("US"). Results saved by older
+// versions already hold a name, which passes through unchanged.
+function geoText(country, city) {
+  const name = /^[A-Z]{2}$/.test(country || "") ? countryName("x-" + country) : country;
+  return [name, city].filter(Boolean).join(" / ");
+}
+function savedGeoText(geo) {
+  const [country, ...rest] = String(geo || "").split(" / ");
+  return geoText(country, rest.join(" / "));
+}
+
 const UACH_TO_FAM = { Windows: "windows", macOS: "macos", Linux: "linux", Android: "android" };
 
 // Two live instances of the FP_GROUPS editor can coexist in the DOM: the
@@ -1419,7 +1430,7 @@ async function testEditProxy() {
   if (!url) { show(t("ui.pickProxy"), "hint err"); return; }
   show(t("ui.testing"), "hint");
   const r = await api.testProxy(url);
-  if (r.ok) show(`✓ ${r.ip} · ${r.country}${r.city ? " / " + r.city : ""} · ${r.ms}ms`, "hint ok");
+  if (r.ok) show(`✓ ${r.ip} · ${geoText(r.country, r.city)} · ${r.ms}ms`, "hint ok");
   else show("✕ " + errText(r.error), "hint err");
 }
 
@@ -1433,7 +1444,7 @@ async function testCreateProxy() {
   if (!url) { show(t("ui.pickProxy"), "hint err"); return; }
   show(t("ui.testing"), "hint");
   const r = await api.testProxy(url);
-  if (r.ok) show(`✓ ${r.ip} · ${r.country}${r.city ? " / " + r.city : ""} · ${r.ms}ms`, "hint ok");
+  if (r.ok) show(`✓ ${r.ip} · ${geoText(r.country, r.city)} · ${r.ms}ms`, "hint ok");
   else show("✕ " + errText(r.error), "hint err");
 }
 
@@ -1578,7 +1589,7 @@ function renderProxies() {
       <td><span class="tag dim">${escapeHtml(p.type || "http")}</span></td>
       <td title="${escapeHtml(proxyDisplayURL(p.url))}" style="font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--muted)">${escapeHtml(proxyDisplayURL(p.url))}</td>
       <td>${status}</td>
-      <td title="${escapeHtml((p.lastIp || "") + (p.lastGeo ? " · " + p.lastGeo : ""))}">${p.lastIp ? escapeHtml(p.lastIp) + (p.lastGeo ? `<div style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis">${escapeHtml(p.lastGeo)}</div>` : "") : "—"}</td>
+      <td title="${escapeHtml((p.lastIp || "") + (p.lastGeo ? " · " + savedGeoText(p.lastGeo) : ""))}">${p.lastIp ? escapeHtml(p.lastIp) + (p.lastGeo ? `<div style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis">${escapeHtml(savedGeoText(p.lastGeo))}</div>` : "") : "—"}</td>
       <td>${p.lastMs ? p.lastMs + " ms" : "—"}</td>
       <td class="actions">
         <button class="primary" onclick="testProxy('${p.id}')">${t("btn.test")}</button>
@@ -1607,7 +1618,7 @@ async function addProxy() {
 async function testProxy(id) {
   toast(t("ui.testing"));
   const r = await api.testProxyID(id);
-  if (r.ok) toast(`✓ ${r.ip} · ${r.country} · ${r.ms}ms`);
+  if (r.ok) toast(`✓ ${r.ip} · ${geoText(r.country)} · ${r.ms}ms`);
   else toast("✕ " + errText(r.error), "error");
   await refreshProxies();
 }

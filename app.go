@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -517,7 +518,12 @@ type ProxyTestResult struct {
 	Error   string `json:"error"`
 }
 
-// TestProxy probes the given proxy URL by fetching ip-api.com/json through it.
+// ipCheckURL answers with the caller's IP, country code and city. country.is
+// states that commercial use is free and needs no key; ip-api.com, used before,
+// is free for non-commercial use only. A variable so tests can point elsewhere.
+var ipCheckURL = "https://api.country.is/?fields=city"
+
+// TestProxy probes the given proxy URL by fetching ipCheckURL through it.
 // Returns detected egress IP, geo info, and latency.
 func (a *App) TestProxy(proxyURL string) *ProxyTestResult {
 	res := &ProxyTestResult{}
@@ -535,31 +541,28 @@ func (a *App) TestProxy(proxyURL string) *ProxyTestResult {
 		Timeout:   10 * time.Second,
 	}
 	t0 := time.Now()
-	r, err := client.Get("http://ip-api.com/json/")
+	r, err := client.Get(ipCheckURL)
 	if err != nil {
 		res.Error = err.Error()
 		return res
 	}
 	defer r.Body.Close()
 	res.Ms = int(time.Since(t0).Milliseconds())
-	b, _ := io.ReadAll(r.Body)
-	var data struct {
-		Query   string `json:"query"`
-		Country string `json:"country"`
-		City    string `json:"city"`
-		Status  string `json:"status"`
-		Message string `json:"message"`
-	}
-	if err := json.Unmarshal(b, &data); err != nil {
-		res.Error = "parse error: " + err.Error()
+	if r.StatusCode != http.StatusOK {
+		res.Error = uierr.New("ipService", strconv.Itoa(r.StatusCode)).Error()
 		return res
 	}
-	if data.Status != "success" {
-		res.Error = data.Message
+	var data struct {
+		IP      string `json:"ip"`
+		Country string `json:"country"` // two-letter code; the UI names it
+		City    string `json:"city"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&data); err != nil || data.IP == "" {
+		res.Error = uierr.New("ipService", strconv.Itoa(r.StatusCode)).Error()
 		return res
 	}
 	res.OK = true
-	res.IP = data.Query
+	res.IP = data.IP
 	res.Country = data.Country
 	res.City = data.City
 	return res

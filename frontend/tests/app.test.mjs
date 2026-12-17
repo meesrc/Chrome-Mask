@@ -855,3 +855,13 @@ test('a kernel known to freeze pages is warned about, not replaced', async () =>
   await app.checkFpStatus();
   assert.equal(app.getEl('fpBanner').style.display, 'none');
 });
+
+test('a proxy location shows a country name, and old saved names still show', () => {
+  const app = loadApp();
+  assert.equal(app.geoText('US', 'Denver'), app.countryName('en-US') + ' / Denver');
+  assert.equal(app.geoText('US', ''), app.countryName('en-US'));
+  assert.equal(app.geoText('', ''), '');
+  assert.equal(app.savedGeoText('US / Denver'), app.countryName('en-US') + ' / Denver');
+  assert.equal(app.savedGeoText('United States / Denver'), 'United States / Denver');
+  assert.equal(app.savedGeoText(undefined), '');
+});

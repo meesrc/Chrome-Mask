@@ -135,7 +135,7 @@ export function loadApp({ apiImpl = {}, elements = {}, lang = 'zh-CN' } = {}) {
     ' derivedFields, EDIT_BASIC_FIELDS, uaVersion, updateVersionWarning,' +
     ' updateResolutionWarning, onBackdropClick, moveProfileBefore,' +
     ' moveProfileIntoGroup,' +
-    ' composePxQuickLine, parsePxQuickLine, errText, relativeTime, countryName,' +
+    ' composePxQuickLine, parsePxQuickLine, errText, relativeTime, countryName, geoText, savedGeoText,' +
     ' stop, profileRowHTML, launch, batchLaunch, createAndMaybeLaunch, refreshSettings, onKernelSelect, doFpInstall,' +
     ' cancelFpInstall, openFpInstall, checkFpStatus, onFpBanner, resolveConfirm, saveKernelPath, COUNTRY_OPTS, I18N: window.I18N, tf };\n';
 
