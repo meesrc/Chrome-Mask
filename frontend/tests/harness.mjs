@@ -105,6 +105,7 @@ export function loadApp({ apiImpl = {}, elements = {}, lang = 'zh-CN' } = {}) {
     querySelector: () => new FakeEl(),
     createElement: (tag) => new FakeEl('', String(tag).toUpperCase()),
     addEventListener: (type, cb) => { (docListeners[type] ||= []).push(cb); },
+    removeEventListener: () => {},
     body: new FakeEl('body'),
     documentElement: {},
   };
@@ -136,7 +137,7 @@ export function loadApp({ apiImpl = {}, elements = {}, lang = 'zh-CN' } = {}) {
     ' moveProfileIntoGroup,' +
     ' composePxQuickLine, parsePxQuickLine, errText, relativeTime, countryName,' +
     ' stop, profileRowHTML, launch, batchLaunch, createAndMaybeLaunch, refreshSettings, onKernelSelect, doFpInstall,' +
-    ' cancelFpInstall, resolveConfirm, saveKernelPath, COUNTRY_OPTS, I18N: window.I18N, tf };\n';
+    ' cancelFpInstall, openFpInstall, resolveConfirm, saveKernelPath, COUNTRY_OPTS, I18N: window.I18N, tf };\n';
 
   vm.createContext(sandbox);
   // The real table, loaded first exactly as index.html does.

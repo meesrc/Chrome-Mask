@@ -44,6 +44,7 @@ const api = {
   setLockWindowSize: (on) => window.go.main.App.SetLockWindowSize(on),
   kernelChoices: () => window.go.main.App.GetKernelChoices(),
   selectKernel: (version) => window.go.main.App.SelectKernel(version),
+  kernelConflicts: (path, version) => window.go.main.App.KernelConflicts(path, version),
   setKernelPath: (p) => window.go.main.App.SetKernelPath(p),
   disablePassword: (cur) => window.go.main.App.DisableAccessPassword(cur),
 };
@@ -1923,6 +1924,10 @@ async function openFpInstall(kernel) {
     if (!kernel) return;
   }
   fpInstallTarget = kernel;
+  const conflict = await conflictText(kernel);
+  const note = document.getElementById("fpInstallNote");
+  note.textContent = conflict;
+  note.style.display = conflict ? "" : "none";
   document.getElementById("fpInstallDesc").textContent = tf("fp.modal.desc", kernel.version, megabytes(kernel.size));
   document.getElementById("fpProgress").style.display = "none";
   document.getElementById("fpInstallGo").disabled = false;
@@ -2080,10 +2085,22 @@ function saveKernelPath() {
   return chooseKernel({ kind: "path", path, version: "", present: true });
 }
 
+// Says which windows the kernel could not open, or "" when it opens them all.
+async function conflictText(k) {
+  const names = await api.kernelConflicts(k.path || "", k.version) || [];
+  if (!names.length) return "";
+  const shown = names.slice(0, 10).join(", ") + (names.length > 10 ? " …" : "");
+  return tf("kern.conflict", names.length, shown);
+}
+
 async function chooseKernel(k) {
   // Only a listed version can be downloaded; for anything else that is missing,
   // selecting it reports that it is not there.
   if (k.tested && !k.present) return openFpInstall(k);
+  const conflict = await conflictText(k);
+  if (conflict && !await askConfirm({
+    title: t("kern.switchTitle"), message: conflict, okText: t("kern.switchAnyway"),
+  })) return renderKernelSelect();
   let text = t("kern.switched"), cls = "hint ok";
   try {
     if (k.kind === "official") await api.selectKernel(k.version);

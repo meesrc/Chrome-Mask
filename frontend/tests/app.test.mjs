@@ -811,3 +811,27 @@ test('the banner offers the right version', async () => {
   await app.launch('p1');
   assert.ok(app.getEl('fpInstallDesc').textContent.includes('148.0.0.1'));
 });
+
+// Chromium cannot open data a newer build has written, so say which windows
+// that concerns before switching, not when one of them fails to start.
+test('switching to an older kernel names the windows it cannot open', async () => {
+  const names = Array.from({ length: 12 }, (_, i) => 'Shop ' + i);
+  const { app, pick, kernels } = kernelApp({ KernelConflicts: () => names });
+  await app.refreshSettings();
+  await app.openFpInstall(kernels[0]);
+  assert.ok(app.getEl('fpInstallNote').textContent.includes('Shop 0'), 'before a download too');
+
+  const picking = pick('v:148.0.0.1');
+  await tick();
+  const msg = app.getEl('confirm_msg').textContent;
+  assert.ok(msg.includes('12') && msg.includes('Shop 9') && !msg.includes('Shop 10'), msg);
+  app.resolveConfirm(false);
+  await picking;
+  assert.ok(!app.calls.SelectKernel, 'declined: nothing changes');
+
+  const again = pick('v:148.0.0.1');
+  await tick();
+  app.resolveConfirm(true);
+  await again;
+  assert.deepEqual(app.calls.SelectKernel, [['148.0.0.1']]);
+});
