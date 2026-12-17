@@ -9,7 +9,7 @@ Chromium 指纹浏览器，Go + Wails v2 桌面应用（Windows）。每个窗�
 需要 Windows 10 21H2 以上和 Edge WebView2 Runtime（Win11 与较新的 Win10 默认已装）。
 
 1. 把 `chrome-mask.exe` 放进一个单独的文件夹，**从该文件夹启动**。数据会建在旁边的 `chrome-mask-data/`。
-2. 首次启动点「立即安装」，从 GitHub 下载内核（约 190 MB，解压后约 400 MB）。
+2. 首次启动点「立即安装」，从 GitHub 下载推荐的内核（约 190 MB，解压后约 400 MB）。其他版本在「系统设置 → 使用的内核」里选。
 3. 「新建窗口」→ 按需选代理 →「创建并启动」。
 
 注意：
@@ -32,11 +32,13 @@ Chromium 指纹浏览器，Go + Wails v2 桌面应用（Windows）。每个窗�
 
 | | 官方内核（默认） | 自编译内核 |
 |---|---|---|
-| 来源 | [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium)，自动下载 | [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium) 151 + [`kernel-patches/`](kernel-patches/) |
-| 安装 | 程序内一键 | 放进 `chrome-mask-data/chromium-kernel/`，在「系统设置」里选 |
+| 来源 | [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium)，在程序内选版本下载：148（推荐）、144 | [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium) 151 + [`kernel-patches/`](kernel-patches/) |
+| 安装 | 程序内一键，下载后校验 SHA-256 | 放进 `chrome-mask-data/chromium-kernel/`，在「系统设置」里选 |
 | 伪装 `screen.*`、内存 | 不支持 | 支持 |
 | 网页可识别的标识 | 有：`'fakeShadowRoot' in Element.prototype` | 无 |
 | 应用商店一键安装扩展 | 不支持 | 支持 |
+
+只提供测试过的版本，新增步骤见 [`docs/kernel-release-checklist.md`](docs/kernel-release-checklist.md)。官方 150 会卡死部分网页，没有收录。
 
 自编译步骤见 [`docs/ungoogled-chromium-build.md`](docs/ungoogled-chromium-build.md)。
 
