@@ -571,14 +571,14 @@ socks5://1.2.3.4:1080@user:pass</pre>
 <div id="fpInstallBackdrop" class="modal-backdrop" onclick="onBackdropClick(event, closeFpInstall)">
   <div class="modal small">
     <h2 data-i18n="fp.modal.title"></h2>
-    <p class="fp-modal-desc" data-i18n="fp.modal.desc"></p>
+    <p class="fp-modal-desc" id="fpInstallDesc"></p>
     <div id="fpProgress" style="display:none">
       <div class="fp-progress-phase" id="fpPhase">-</div>
       <div class="fp-progress-bar"><div id="fpProgressFill"></div></div>
       <div class="fp-progress-size" id="fpSize"></div>
     </div>
     <div class="modal-actions">
-      <button id="fpInstallCancel" class="ghost" onclick="closeFpInstall()" data-i18n="btn.cancel"></button>
+      <button id="fpInstallCancel" class="ghost" onclick="cancelFpInstall()" data-i18n="btn.cancel"></button>
       <button id="fpInstallGo" class="primary" onclick="doFpInstall()" data-i18n="fp.modal.install"></button>
     </div>
   </div>

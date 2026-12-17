@@ -30,7 +30,8 @@ const api = {
   listDevices: () => window.go.main.App.ListDevices(),
   applyDevice: (id, fullVer) => window.go.main.App.ApplyDevice(id, fullVer),
   fpStatus:    () => window.go.main.App.FPBrowserStatus(),
-  fpInstall:   () => window.go.main.App.InstallFPBrowser(),
+  installKernel: (version) => window.go.main.App.InstallKernel(version),
+  cancelInstall: () => window.go.main.App.CancelKernelInstall(),
   // Migration bundle — carries browser state + the cookie master key.
   exportBundle: (ids, pass) => window.go.main.App.ExportBundleDialog(ids, pass),
   importBundle: (pass) => window.go.main.App.ImportBundleDialog(pass),
@@ -42,6 +43,7 @@ const api = {
   setLogEnabled: (on) => window.go.main.App.SetLogEnabled(on),
   setLockWindowSize: (on) => window.go.main.App.SetLockWindowSize(on),
   kernelChoices: () => window.go.main.App.GetKernelChoices(),
+  selectKernel: (version) => window.go.main.App.SelectKernel(version),
   setKernelPath: (p) => window.go.main.App.SetKernelPath(p),
   disablePassword: (cur) => window.go.main.App.DisableAccessPassword(cur),
 };
@@ -1905,38 +1907,62 @@ async function ensureFPInstalled() {
   return true;
 }
 
-function openFpInstall() {
+// The official kernel the install dialog is offering.
+let fpInstallTarget = null;
+
+const megabytes = bytes => Math.round(bytes / 1e6);
+
+// Offers one tested kernel. Without an argument — the banner, or a launch with
+// nothing installed — that is the chosen version, else the recommended one.
+async function openFpInstall(kernel) {
+  if (fpInstalling) return;
+  if (!kernel) {
+    await loadKernels();
+    const offered = state.kernels.filter(k => k.tested);
+    kernel = offered.find(k => k.selected && !k.present) || offered.find(k => k.recommended);
+    if (!kernel) return;
+  }
+  fpInstallTarget = kernel;
+  document.getElementById("fpInstallDesc").textContent = tf("fp.modal.desc", kernel.version, megabytes(kernel.size));
   document.getElementById("fpProgress").style.display = "none";
   document.getElementById("fpInstallGo").disabled = false;
-  document.getElementById("fpInstallCancel").disabled = false;
   document.getElementById("fpInstallBackdrop").classList.add("open");
 }
 function closeFpInstall() {
-  if (fpInstalling) return;   // never let the user close mid-download
+  if (fpInstalling) return;   // a stray click must not end a download
   document.getElementById("fpInstallBackdrop").classList.remove("open");
+  renderKernelSelect();       // the list still shows the version that was declined
+}
+// The dialog stays until the backend has really stopped.
+function cancelFpInstall() {
+  if (fpInstalling) api.cancelInstall(); else closeFpInstall();
 }
 
 async function doFpInstall() {
-  if (fpInstalling) return;
+  if (fpInstalling || !fpInstallTarget) return;
   fpInstalling = true;
-  const goBtn = document.getElementById("fpInstallGo");
-  const cancelBtn = document.getElementById("fpInstallCancel");
-  goBtn.disabled = true; cancelBtn.disabled = true;
+  document.getElementById("fpInstallGo").disabled = true;
   document.getElementById("fpProgress").style.display = "block";
-  document.getElementById("fpPhase").textContent = t("fp.phase.fetch-release");
+  document.getElementById("fpProgressFill").style.width = "0";
+  document.getElementById("fpSize").textContent = "";
+  document.getElementById("fpPhase").textContent = t("fp.phase.download");
   try {
-    await api.fpInstall();
+    await api.installKernel(fpInstallTarget.version);
+    await afterKernelChange();
     toast(t("fp.toast.installed"), "success");
-    await checkFpStatus();
-    syncPreviewVersion();
     fpInstalling = false;
-    document.getElementById("fpInstallBackdrop").classList.remove("open");
+    closeFpInstall();
   } catch (e) {
-    const msg = errText(e);
-    toast(t("fp.toast.installFailed") + ": " + msg.slice(0, 200), "error", 6000);
-    jsLog("[fpInstall] " + msg);
-    goBtn.disabled = false; cancelBtn.disabled = false;
     fpInstalling = false;
+    if (String((e && e.message) || e) === "err.kernelCancelled") {
+      toast(errText(e), "success");
+      closeFpInstall();
+      return;
+    }
+    toast(t("fp.toast.installFailed") + ": " + errText(e).slice(0, 200), "error", 6000);
+    jsLog("[installKernel] " + errText(e));
+    document.getElementById("fpProgress").style.display = "none";
+    document.getElementById("fpInstallGo").disabled = false;
   }
 }
 
@@ -1955,7 +1981,7 @@ if (window.runtime && window.runtime.EventsOn) {
     if (phase === "download" && total > 0) {
       const pct = Math.min(100, Math.floor(done / total * 100));
       fillEl.style.width = pct + "%";
-      sizeEl.textContent = `${(done/1048576).toFixed(1)} / ${(total/1048576).toFixed(1)} MB  (${pct}%)`;
+      sizeEl.textContent = `${megabytes(done)} / ${megabytes(total)} MB  (${pct}%)`;
     } else if (phase === "done") {
       fillEl.style.width = "100%";
       sizeEl.textContent = "";
@@ -1990,32 +2016,47 @@ async function refreshSettings() {
     state.logEnabled = !!(s && s.logEnabled);
     state.lockWindowSize = !!(s && s.lockWindowSize);
   } catch (e) { state.pwEnabled = false; state.logEnabled = false; }
-  try { state.kernels = await api.kernelChoices() || []; } catch (e) { state.kernels = []; }
+  await loadKernels();
   renderSettings();
 }
 
-// Options carry their version and capabilities so the choice can be made on
-// what a build actually does, not on a path the user has to remember.
+async function loadKernels() {
+  try { state.kernels = await api.kernelChoices() || []; } catch (e) { state.kernels = []; }
+}
+
+// Official kernels go by version, the user's own by path.
+const kernelKey = k => k.kind === "official" ? "v:" + k.version : "p:" + k.path;
+
+// Options carry their version and state so the choice can be made on what a
+// build is, not on a path the user has to remember.
+function kernelLabel(k) {
+  const own = k.kind !== "official";
+  const bits = [t(k.kind === "path" ? "settings.kernel.pathLabel" : "kern." + k.kind) + (k.version ? " " + k.version : "")];
+  if (k.size) bits.push(megabytes(k.size) + " MB");
+  if (k.recommended) bits.push(t("kern.recommended"));
+  if (!own && !k.tested) bits.push(t("kern.untested"));
+  if (k.caps && k.caps.screenSpoofing) bits.push(t("kern.screen"));
+  if (k.caps && k.caps.translate) bits.push(t("kern.translate"));
+  if (!k.present) bits.push(t(own ? "kern.missing" : "kern.notDownloaded"));
+  else if (k.selected) bits.push(t("kern.inUse"));
+  else if (!own) bits.push(t("kern.downloaded"));
+  return bits.join(" · ");
+}
+
 function renderKernelSelect() {
   const sel = document.getElementById("set_kernel");
   if (!sel) return;
   const list = state.kernels || [];
-  sel.innerHTML = list.map(k => {
-    const bits = [];
-    if (k.version) bits.push(k.version);
-    if (!k.present) bits.push(t("kern.missing"));
-    if (k.caps && k.caps.screenSpoofing) bits.push(t("kern.screen"));
-    if (k.caps && k.caps.translate) bits.push(t("kern.translate"));
-    const tail = bits.length ? " (" + bits.join(" · ") + ")" : "";
-    const label = k.kind === "path" ? t("settings.kernel.pathLabel") : t("kern." + k.kind);
-    return `<option value="${escapeHtml(k.path)}" ${k.selected ? "selected" : ""}>${escapeHtml(label)}${escapeHtml(tail)}</option>`;
-  }).join("") + `<option value="__custom__">${escapeHtml(t("settings.kernel.pathLabel"))}…</option>`;
+  sel.innerHTML = list.map(k =>
+    `<option value="${escapeHtml(kernelKey(k))}" ${k.selected ? "selected" : ""}>${escapeHtml(kernelLabel(k))}</option>`
+  ).join("") + `<option value="__custom__">${escapeHtml(t("settings.kernel.pathLabel"))}…</option>`;
 
   const cur = list.find(k => k.selected);
   const out = document.getElementById("set_kernelOut");
   if (out) {
-    if (cur && !cur.present) { out.textContent = t("kern.noExe"); out.className = "hint err"; }
-    else { out.textContent = ""; out.className = "hint"; }
+    const bad = cur && !cur.present;
+    out.textContent = bad ? t("kern.noExe") : "";
+    out.className = bad ? "hint err" : "hint";
   }
   const wrap = document.getElementById("set_kernelCustomWrap");
   if (wrap) wrap.style.display = "none";
@@ -2028,29 +2069,44 @@ function onKernelSelect() {
   const wrap = document.getElementById("set_kernelCustomWrap");
   if (!sel) return;
   if (sel.value === "__custom__") { if (wrap) wrap.style.display = ""; return; }
-  applyKernelPath(sel.value);
+  const k = state.kernels.find(x => kernelKey(x) === sel.value);
+  if (k) return chooseKernel(k);
 }
 
 function saveKernelPath() {
   const el = document.getElementById("set_kernelPath");
-  applyKernelPath((el && el.value || "").trim());
+  const path = (el && el.value || "").trim();
+  if (!path) return renderKernelSelect();
+  return chooseKernel({ kind: "path", path, version: "", present: true });
 }
 
-async function applyKernelPath(path) {
-  const out = document.getElementById("set_kernelOut");
-  const show = (text, cls) => { if (out) { out.textContent = text; out.className = cls; } };
+async function chooseKernel(k) {
+  // Only a listed version can be downloaded; for anything else that is missing,
+  // selecting it reports that it is not there.
+  if (k.tested && !k.present) return openFpInstall(k);
+  let text = t("kern.switched"), cls = "hint ok";
   try {
-    await api.setKernelPath(path);
-    await refreshSettings();
-    // The claimed Chrome version follows the kernel, so the fingerprint editor
-    // and its version warning have to be re-read, not left showing the old one.
-    await checkFpStatus();
-    syncPreviewVersion();
-    await refresh();
-    show(t("kern.switched"), "hint ok");
-  } catch (e) { show(errText(e), "hint err"); }
+    if (k.kind === "official") await api.selectKernel(k.version);
+    else await api.setKernelPath(k.path);
+    await afterKernelChange();
+  } catch (e) {
+    renderKernelSelect();
+    text = errText(e); cls = "hint err";
+  }
+  const cur = state.kernels.find(x => x.selected);
+  if (cls === "hint ok" && cur && !cur.present) return; // renderKernelSelect said so
+  const out = document.getElementById("set_kernelOut");
+  if (out) { out.textContent = text; out.className = cls; }
 }
 
+// The claimed Chrome version follows the kernel, so the window list, the
+// fingerprint editor and its version warning all have to be re-read.
+async function afterKernelChange() {
+  await refreshSettings();
+  await checkFpStatus();
+  syncPreviewVersion();
+  await refresh();
+}
 
 // The checkbox reflects the saved state; the editor below it is what actually
 // commits a change, so toggling alone never enables or disables anything.

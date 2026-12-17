@@ -729,3 +729,85 @@ test('Android is not offered, but a profile that has it opens and saves unchange
   const sent = Object.values(app.calls).flat(2).find((x) => x && x.name === 'renamed');
   for (const k of ['uachPlatform', 'platform', 'platformVersion', 'mobile']) assert.equal(sent[k], old[k], k);
 });
+
+// ---------- kernel picker ----------
+function kernelApp(extra = {}) {
+  const kernels = [
+    { kind: 'official', version: '150.0.0.1', size: 193743241, tested: true, recommended: true, present: false },
+    { kind: 'official', version: '148.0.0.1', size: 189767686, tested: true, present: true },
+    { kind: 'official', version: '147.0.0.1', size: 0, tested: false, present: true, selected: true },
+    { kind: 'custom', path: 'own', version: '151.0.0.1', present: true },
+  ];
+  const app = loadApp({ apiImpl: { GetKernelChoices: () => kernels, KernelConflicts: () => [], ...extra } });
+  const pick = async (key) => { app.getEl('set_kernel').value = key; await app.onKernelSelect(); await tick(); };
+  return { app, kernels, pick };
+}
+
+test('the kernel list shows version, size and state', async () => {
+  const { app } = kernelApp();
+  await app.refreshSettings();
+  const rows = [...app.getEl('set_kernel').innerHTML.matchAll(/>([^<]+)<\/option>/g)].map((m) => m[1]);
+  const t = (k) => app.I18N.t(k);
+  assert.deepEqual(rows.slice(0, 4), [
+    `${t('kern.official')} 150.0.0.1 · 194 MB · ${t('kern.recommended')} · ${t('kern.notDownloaded')}`,
+    `${t('kern.official')} 148.0.0.1 · 190 MB · ${t('kern.downloaded')}`,
+    `${t('kern.official')} 147.0.0.1 · ${t('kern.untested')} · ${t('kern.inUse')}`,
+    `${t('kern.custom')} 151.0.0.1`,
+  ]);
+});
+
+test('a downloaded kernel is switched to, a missing one is offered first', async () => {
+  const { app, pick } = kernelApp();
+  await app.refreshSettings();
+  await pick('v:148.0.0.1');
+  assert.deepEqual(app.calls.SelectKernel, [['148.0.0.1']]);
+  await pick('p:own');
+  assert.deepEqual(app.calls.SetKernelPath, [['own']]);
+
+  await pick('v:150.0.0.1');
+  assert.ok(app.getEl('fpInstallBackdrop').classList.contains('open'), 'asks before downloading');
+  assert.ok(app.getEl('fpInstallDesc').textContent.includes('150.0.0.1'));
+  assert.ok(!app.calls.InstallKernel, 'nothing is downloaded yet');
+  await app.doFpInstall();
+  assert.deepEqual(app.calls.InstallKernel, [['150.0.0.1']]);
+  assert.ok(!app.getEl('fpInstallBackdrop').classList.contains('open'));
+  assert.equal(app.calls.SelectKernel.length, 1, 'the backend switches after a download');
+});
+
+test('a cancelled or failed download says so and can be retried', async () => {
+  let fail;
+  const { app, pick } = kernelApp({ InstallKernel: () => new Promise((_, r) => { fail = r; }) });
+  await app.refreshSettings();
+  const toasts = () => app.getEl('toasts').children.map((x) => x.textContent);
+
+  await pick('v:150.0.0.1');
+  let done = app.doFpInstall();
+  app.cancelFpInstall();
+  assert.equal(app.calls.CancelKernelInstall.length, 1);
+  assert.ok(app.getEl('fpInstallBackdrop').classList.contains('open'), 'stays until the backend stopped');
+  fail('err.kernelCancelled');
+  await done;
+  assert.ok(!app.getEl('fpInstallBackdrop').classList.contains('open'));
+  assert.equal(toasts().pop(), app.I18N.t('err.kernelCancelled'));
+
+  await pick('v:150.0.0.1');
+  done = app.doFpInstall();
+  fail('err.kernelHash');
+  await done;
+  assert.ok(toasts().pop().includes(app.I18N.t('err.kernelHash')));
+  assert.ok(app.getEl('fpInstallBackdrop').classList.contains('open'), 'left open to retry');
+  assert.equal(app.getEl('fpInstallGo').disabled, false);
+});
+
+// With nothing installed the banner offers the recommended version, unless the
+// user had picked another one whose files are gone.
+test('the banner offers the right version', async () => {
+  const { app, kernels } = kernelApp();
+  app.api.fpStatus = async () => ({ installed: false });
+  kernels[2].present = false;
+  await app.launch('p1');
+  assert.ok(app.getEl('fpInstallDesc').textContent.includes('150.0.0.1'));
+  kernels[1].present = false; kernels[1].selected = true; kernels[2].selected = false;
+  await app.launch('p1');
+  assert.ok(app.getEl('fpInstallDesc').textContent.includes('148.0.0.1'));
+});
