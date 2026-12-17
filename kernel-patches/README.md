@@ -3,6 +3,12 @@
 基座是**官方 [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium)
 `151.0.7922.71-1`**（BSD 3-Clause，版权见 `licenses/ungoogled-chromium.txt`）。
 
+> **2026-12-17：补丁已移植到 `159.0.8154.58`，但还没有编译验证。** 只确认了能以零容差应用、
+> 新增代码逐行对过。现有的 151 内核对应 `main` 分支上的那一套。
+>
+> 这次移植修掉一个老问题：`016` 以前把所有未知格式都当成每像素 4 字节，网页读取
+> 1～2 字节的格式时会越界改写内存。现在只处理 RGBA 和 ALPHA 两种。
+
 ## 来源与归属
 
 编号 `000`–`018` 的指纹补丁**移植自

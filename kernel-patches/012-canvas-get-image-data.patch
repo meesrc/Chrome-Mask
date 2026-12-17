@@ -1,22 +1,22 @@
 --- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
 +++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
 @@ -14,6 +14,7 @@
- 
- #include "base/check.h"
- #include "base/check_op.h"
+ #include <optional>
+ #include <string>
+ #include <utility>
 +#include "base/command_line.h"
- #include "base/location.h"
- #include "base/memory/scoped_refptr.h"
- #include "base/memory/weak_ptr.h"
+ 
+ #include "base/byte_size.h"
+ #include "base/check.h"
 @@ -26,6 +27,7 @@
- #include "cc/paint/paint_canvas.h"
- #include "cc/paint/paint_flags.h"
- #include "cc/paint/paint_image.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/notreached.h"
 +#include "components/ungoogled/ungoogled_switches.h"
- #include "cc/paint/record_paint_canvas.h"
- #include "components/viz/common/resources/shared_image_format_utils.h"
- #include "third_party/abseil-cpp/absl/cleanup/cleanup.h"
-@@ -514,7 +516,11 @@
+ #include "base/numerics/checked_math.h"
+ #include "base/numerics/safe_conversions.h"
+ #include "base/strings/stringprintf.h"
+@@ -1520,7 +1522,11 @@ ImageData* BaseRenderingContext2D::getImageDataInternal(
            snapshot->PaintImageForCurrentFrame().GetSkImageInfo().bounds();
        DCHECK(!bounds.intersect(SkIRect::MakeXYWH(sx, sy, sw, sh)));
      }
@@ -26,11 +26,11 @@
 +    if (read_pixels_successful && command_line->HasSwitch(switches::kFingerprint) &&
 +        (!command_line->HasSwitch(switches::kDisableSpoofing) ||
 +         command_line->GetSwitchValueASCII(switches::kDisableSpoofing).find("canvas") == std::string::npos)) {
-       StaticBitmapImage::ShuffleSubchannelColorData(image_data_pixmap.addr(), image_data_pixmap.info(), sx, sy);
+       StaticBitmapImage::ShuffleSubchannelColorData(image_data_pixmap.addr(), image_data_pixmap.info());
      }
    }
-@@ -1160,7 +1166,10 @@
-       host->GetPlainTextPainter());
+@@ -2258,7 +2264,10 @@ TextMetrics* BaseRenderingContext2D::measureText(const String& text) {
+   TextMetrics* text_metrics = MakeGarbageCollected<TextMetrics>(*shapeText(text));
  
    // Scale text metrics if enabled
 -  if (RuntimeEnabledFeatures::FingerprintingCanvasMeasureTextNoiseEnabled()) {
@@ -43,19 +43,21 @@
          if (window->GetFrame() && window->GetFrame()->GetDocument())
 --- a/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
 +++ b/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
-@@ -32,8 +32,11 @@
+@@ -32,10 +32,13 @@
  
  #include "third_party/blink/renderer/platform/graphics/image_data_buffer.h"
  
 +#include "base/command_line.h"
  #include "base/compiler_specific.h"
+ #include "base/logging.h"
  #include "base/memory/ptr_util.h"
+ #include "base/types/optional_util.h"
 +#include "components/ungoogled/ungoogled_switches.h"
 +#include "third_party/blink/renderer/platform/graphics/static_bitmap_image.h"
  #include "third_party/blink/renderer/platform/image-encoders/image_encoder_utils.h"
  #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
  #include "third_party/blink/renderer/platform/wtf/text/base64.h"
-@@ -131,6 +134,13 @@
+@@ -150,6 +153,13 @@ base::span<const uint8_t> ImageDataBuffer::PixelData() const {
  bool ImageDataBuffer::EncodeImage(const ImageEncodingMimeType mime_type,
                                    const double& quality,
                                    Vector<unsigned char>* encoded_image) const {
@@ -64,11 +66,11 @@
 +      (!command_line->HasSwitch(switches::kDisableSpoofing) ||
 +       command_line->GetSwitchValueASCII(switches::kDisableSpoofing).find("canvas") == std::string::npos)) {
 +    // shuffle subchannel color data within the pixmap
-+    StaticBitmapImage::ShuffleSubchannelColorData(pixmap_.writable_addr(), pixmap_.info(), 0, 0);
++    StaticBitmapImage::ShuffleSubchannelColorData(pixmap_.writable_addr(), pixmap_.info());
 +  }
-   return ImageEncoder::Encode(encoded_image, pixmap_, mime_type, quality);
- }
- 
+   std::optional<skhdr::Metadata> hdr_metadata =
+       ImageEncoderUtils::ToSkHdrMetadata(hdr_metadata_);
+   return ImageEncoder::Encode(encoded_image, pixmap_,
 --- a/third_party/blink/renderer/platform/graphics/static_bitmap_image.cc
 +++ b/third_party/blink/renderer/platform/graphics/static_bitmap_image.cc
 @@ -4,9 +4,13 @@
@@ -85,7 +87,7 @@
  #include "gpu/command_buffer/client/gles2_interface.h"
  #include "third_party/blink/renderer/platform/graphics/accelerated_static_bitmap_image.h"
  #include "third_party/blink/renderer/platform/graphics/graphics_context.h"
-@@ -132,15 +136,12 @@
+@@ -133,15 +137,12 @@ void StaticBitmapImage::ShuffleSubchannelColorData(const void *addr, const SkIma
      return;
    }
  
@@ -107,7 +109,7 @@
    }
  
    auto colorType = info.colorType();
-@@ -148,124 +149,270 @@
+@@ -149,124 +150,270 @@ void StaticBitmapImage::ShuffleSubchannelColorData(const void *addr, const SkIma
  
    DLOG(INFO) << "BRM: ShuffleSubchannelColorData() w=" << w << " h=" << h << " colorType=" << colorType << " fRowBytes=" << fRowBytes;
  
@@ -135,7 +137,13 @@
 -         g = shuffleComponent(g, UINT8_MAX-1, shuffleG);
 -         b = shuffleComponent(b, UINT8_MAX-1, shuffleB);
 -         // alpha is left unchanged
--
++  auto max_pixels = (w * h) / 128;
++  if (max_pixels > 10) {
++    max_pixels = 10;
++  } else if (max_pixels < 2) {
++    max_pixels = 2;
++  }
+ 
 -         *pixel = SkColorSetARGB(a, r, g, b);
 -      }
 -      break;
@@ -161,55 +169,6 @@
 -         unsigned b16 = (b & SK_B16_MASK) << SK_B16_SHIFT;
 -
 -         *pixel = r16 | g16 | b16;
--      }
--      break;
--      case kARGB_4444_SkColorType:
--      {
--         auto *pixel = writable_addr(uint16_t, addr, fRowBytes, x, y);
--         auto a = SkGetPackedA4444(*pixel), r = SkGetPackedR4444(*pixel), g = SkGetPackedG4444(*pixel), b = SkGetPackedB4444(*pixel);
--
--         r = shuffleComponent(r, 15, shuffleR);
--         g = shuffleComponent(g, 15, shuffleG);
--         b = shuffleComponent(b, 15, shuffleB);
--         // alpha is left unchanged
--
--         unsigned a4 = (a & 0xF) << SK_A4444_SHIFT;
--         unsigned r4 = (r & 0xF) << SK_R4444_SHIFT;
--         unsigned g4 = (g & 0xF) << SK_G4444_SHIFT;
--         unsigned b4 = (b & 0xF) << SK_B4444_SHIFT;
--
--         *pixel = r4 | b4 | g4 | a4;
--      }
--      break;
--      case kRGBA_8888_SkColorType:
--      {
--         auto *pixel = writable_addr(uint32_t, addr, fRowBytes, x, y);
--         auto a = SkGetPackedA32(*pixel), r = SkGetPackedR32(*pixel), g = SkGetPackedG32(*pixel), b = SkGetPackedB32(*pixel);
--
--         r = shuffleComponent(r, UINT8_MAX-1, shuffleR);
--         g = shuffleComponent(g, UINT8_MAX-1, shuffleG);
--         b = shuffleComponent(b, UINT8_MAX-1, shuffleB);
--         // alpha is left unchanged
-+  auto max_pixels = (w * h) / 128;
-+  if (max_pixels > 10) {
-+    max_pixels = 10;
-+  } else if (max_pixels < 2) {
-+    max_pixels = 2;
-+  }
- 
--         *pixel = (a << SK_A32_SHIFT) | (r << SK_R32_SHIFT) |
--                  (g << SK_G32_SHIFT) | (b << SK_B32_SHIFT);
--      }
--      break;
--      case kBGRA_8888_SkColorType:
--      {
--         auto *pixel = writable_addr(uint32_t, addr, fRowBytes, x, y);
--         auto a = SkGetPackedA32(*pixel), b = SkGetPackedR32(*pixel), g = SkGetPackedG32(*pixel), r = SkGetPackedB32(*pixel);
--
--         r = shuffleComponent(r, UINT8_MAX-1, shuffleR);
--         g = shuffleComponent(g, UINT8_MAX-1, shuffleG);
--         b = shuffleComponent(b, UINT8_MAX-1, shuffleB);
--         // alpha is left unchanged
 +  int modified_pixels = 0;
 +  std::unordered_set<int> processed_rows;
 +  std::unordered_set<int> processed_cols;
@@ -458,12 +417,56 @@
 +          }
 +        }
 +        break;
- 
--         *pixel = (a << SK_BGRA_A32_SHIFT) | (r << SK_BGRA_R32_SHIFT) |
--                  (g << SK_BGRA_G32_SHIFT) | (b << SK_BGRA_B32_SHIFT);
++
 +        default:
 +          break;
        }
+-      break;
+-      case kARGB_4444_SkColorType:
+-      {
+-         auto *pixel = writable_addr(uint16_t, addr, fRowBytes, x, y);
+-         auto a = SkGetPackedA4444(*pixel), r = SkGetPackedR4444(*pixel), g = SkGetPackedG4444(*pixel), b = SkGetPackedB4444(*pixel);
+-
+-         r = shuffleComponent(r, 15, shuffleR);
+-         g = shuffleComponent(g, 15, shuffleG);
+-         b = shuffleComponent(b, 15, shuffleB);
+-         // alpha is left unchanged
+-
+-         unsigned a4 = (a & 0xF) << SK_A4444_SHIFT;
+-         unsigned r4 = (r & 0xF) << SK_R4444_SHIFT;
+-         unsigned g4 = (g & 0xF) << SK_G4444_SHIFT;
+-         unsigned b4 = (b & 0xF) << SK_B4444_SHIFT;
+-
+-         *pixel = r4 | b4 | g4 | a4;
+-      }
+-      break;
+-      case kRGBA_8888_SkColorType:
+-      {
+-         auto *pixel = writable_addr(uint32_t, addr, fRowBytes, x, y);
+-         auto a = SkGetPackedA32(*pixel), r = SkGetPackedR32(*pixel), g = SkGetPackedG32(*pixel), b = SkGetPackedB32(*pixel);
+-
+-         r = shuffleComponent(r, UINT8_MAX-1, shuffleR);
+-         g = shuffleComponent(g, UINT8_MAX-1, shuffleG);
+-         b = shuffleComponent(b, UINT8_MAX-1, shuffleB);
+-         // alpha is left unchanged
+-
+-         *pixel = (a << SK_A32_SHIFT) | (r << SK_R32_SHIFT) |
+-                  (g << SK_G32_SHIFT) | (b << SK_B32_SHIFT);
+-      }
+-      break;
+-      case kBGRA_8888_SkColorType:
+-      {
+-         auto *pixel = writable_addr(uint32_t, addr, fRowBytes, x, y);
+-         auto a = SkGetPackedA32(*pixel), b = SkGetPackedR32(*pixel), g = SkGetPackedG32(*pixel), r = SkGetPackedB32(*pixel);
+-
+-         r = shuffleComponent(r, UINT8_MAX-1, shuffleR);
+-         g = shuffleComponent(g, UINT8_MAX-1, shuffleG);
+-         b = shuffleComponent(b, UINT8_MAX-1, shuffleB);
+-         // alpha is left unchanged
+-
+-         *pixel = (a << SK_BGRA_A32_SHIFT) | (r << SK_BGRA_R32_SHIFT) |
+-                  (g << SK_BGRA_G32_SHIFT) | (b << SK_BGRA_B32_SHIFT);
+-      }
 -      break;
 -      default:
 -         // the remaining formats are not expected to be used in Chromium

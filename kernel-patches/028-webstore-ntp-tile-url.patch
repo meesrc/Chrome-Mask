@@ -5,10 +5,10 @@
  #include "components/search_engines/template_url_service.h"
  #include "components/strings/grit/components_strings.h"
 +#include "extensions/common/extension_urls.h"
+ #include "extensions/buildflags/buildflags.h"
  #include "ui/base/l10n/l10n_util.h"
  #include "url/gurl.h"
- 
-@@ -75,9 +76,12 @@
+@@ -110,9 +111,12 @@ void InitializePrepopulatedPageList(
      if (hide_web_store_icon && page.url_id == IDS_WEBSTORE_URL)
        continue;
  
@@ -21,5 +21,5 @@
 +        url, l10n_util::GetStringUTF16(page.title_id), page.favicon_id,
 +        page.color));
    }
- #endif
+ #endif  // !BUILDFLAG(IS_ANDROID) || BUILDFLAG(ENABLE_EXTENSIONS_CORE)
  }

@@ -7,7 +7,7 @@
 
 --- a/extensions/browser/webstore_installer.cc
 +++ b/extensions/browser/webstore_installer.cc
-@@ -483,6 +483,21 @@
+@@ -477,6 +477,21 @@ void WebstoreInstaller::DownloadNextPendingModule() {
  
  void WebstoreInstaller::DownloadCrx(const ExtensionId& extension_id,
                                      InstallSource source) {
@@ -29,7 +29,7 @@
  }
  
  // http://crbug.com/40957413
-@@ -640,6 +655,24 @@
+@@ -631,6 +646,24 @@ void WebstoreInstaller::UpdateDownloadProgress() {
  void WebstoreInstaller::StartCrxInstaller(const DownloadItem& download) {
    DCHECK_CURRENTLY_ON(BrowserThread::UI);
    DCHECK(!crx_installer_.get());

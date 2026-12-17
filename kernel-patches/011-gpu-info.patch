@@ -1,6 +1,6 @@
 --- a/components/ungoogled/fingerprint_data.h
 +++ b/components/ungoogled/fingerprint_data.h
-@@ -68,6 +68,104 @@
+@@ -68,6 +68,104 @@ constexpr const char* kMacOSVersions[] = {
  constexpr const char* kX86Architecture = "x86";
  constexpr const char* kArmArchitecture = "arm";
  
@@ -107,7 +107,7 @@
  
 --- a/third_party/blink/renderer/modules/webgl/BUILD.gn
 +++ b/third_party/blink/renderer/modules/webgl/BUILD.gn
-@@ -48,6 +48,10 @@
+@@ -48,6 +48,10 @@ blink_modules_sources("webgl") {
      "ext_texture_norm_16.cc",
      "ext_texture_norm_16.h",
      "gl_string_query.h",
@@ -118,7 +118,7 @@
      "khr_parallel_shader_compile.cc",
      "khr_parallel_shader_compile.h",
      "nv_shader_noperspective_interpolation.cc",
---- a/third_party/blink/renderer/modules/webgl/gpu_fingerprint.cc
+--- /dev/null
 +++ b/third_party/blink/renderer/modules/webgl/gpu_fingerprint.cc
 @@ -0,0 +1,106 @@
 +#include "third_party/blink/renderer/modules/webgl/gpu_fingerprint.h"
@@ -227,7 +227,7 @@
 +}
 +
 +}  // namespace blink
---- a/third_party/blink/renderer/modules/webgl/gpu_fingerprint.h
+--- /dev/null
 +++ b/third_party/blink/renderer/modules/webgl/gpu_fingerprint.h
 @@ -0,0 +1,16 @@
 +#ifndef THIRD_PARTY_BLINK_RENDERER_MODULES_WEBGL_GPU_FINGERPRINT_H_
@@ -246,7 +246,7 @@
 +}  // namespace blink
 +
 +#endif  // THIRD_PARTY_BLINK_RENDERER_MODULES_WEBGL_GPU_FINGERPRINT_H_
---- a/third_party/blink/renderer/modules/webgl/gpu_info.cc
+--- /dev/null
 +++ b/third_party/blink/renderer/modules/webgl/gpu_info.cc
 @@ -0,0 +1,100 @@
 +#include "third_party/blink/renderer/modules/webgl/gpu_info.h"
@@ -349,7 +349,7 @@
 +}
 +
 +}  // namespace blink
---- a/third_party/blink/renderer/modules/webgl/gpu_info.h
+--- /dev/null
 +++ b/third_party/blink/renderer/modules/webgl/gpu_info.h
 @@ -0,0 +1,36 @@
 +#ifndef THIRD_PARTY_BLINK_RENDERER_MODULES_WEBGL_GPU_INFO_H_
@@ -390,7 +390,7 @@
 +#endif  // THIRD_PARTY_BLINK_RENDERER_MODULES_WEBGL_GPU_INFO_H_
 --- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-@@ -105,6 +105,7 @@
+@@ -106,6 +106,7 @@
  #include "third_party/blink/renderer/modules/webgl/ext_shader_texture_lod.h"
  #include "third_party/blink/renderer/modules/webgl/ext_texture_filter_anisotropic.h"
  #include "third_party/blink/renderer/modules/webgl/gl_string_query.h"
@@ -398,7 +398,7 @@
  #include "third_party/blink/renderer/modules/webgl/oes_element_index_uint.h"
  #include "third_party/blink/renderer/modules/webgl/oes_standard_derivatives.h"
  #include "third_party/blink/renderer/modules/webgl/oes_texture_float.h"
-@@ -4191,6 +4192,10 @@
+@@ -4358,6 +4359,10 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
        return ScriptValue::CreateNull(script_state->GetIsolate());
      case WebGLDebugRendererInfo::kUnmaskedRendererWebgl:
        if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
@@ -409,7 +409,7 @@
          if (base::FeatureList::IsEnabled(blink::features::kSpoofWebGLInfo))
            return WebGLAny(script_state, String(blink::features::kSpoofWebGLRendererParam.Get()));
          return WebGLAny(script_state,
-@@ -4202,10 +4207,13 @@
+@@ -4369,10 +4374,13 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
        return ScriptValue::CreateNull(script_state->GetIsolate());
      case WebGLDebugRendererInfo::kUnmaskedVendorWebgl:
        if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {

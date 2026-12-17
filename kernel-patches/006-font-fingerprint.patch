@@ -19,7 +19,7 @@
  #include "build/build_config.h"
  #include "skia/ext/font_utils.h"
  #include "third_party/blink/public/common/features.h"
-@@ -152,6 +155,120 @@
+@@ -153,6 +156,120 @@ const FontPlatformData* FontCache::SystemFontPlatformData(
  }
  #endif
  
@@ -140,7 +140,7 @@
  const FontPlatformData* FontCache::GetFontPlatformData(
      const FontDescription& font_description,
      const FontFaceCreationParams& creation_params,
-@@ -165,6 +282,74 @@
+@@ -166,6 +283,74 @@ const FontPlatformData* FontCache::GetFontPlatformData(
    }
  #endif
  

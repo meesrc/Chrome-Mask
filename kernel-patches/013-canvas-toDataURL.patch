@@ -5,10 +5,10 @@
  #include <utility>
  
 +#include "base/command_line.h"
+ #include "base/auto_reset.h"
  #include "base/feature_list.h"
  #include "base/functional/callback_helpers.h"
- #include "base/location.h"
-@@ -42,6 +43,7 @@
+@@ -44,6 +45,7 @@
  #include "base/numerics/safe_conversions.h"
  #include "base/trace_event/trace_event.h"
  #include "base/trace_event/typed_macros.h"
@@ -16,7 +16,7 @@
  #include "build/build_config.h"
  #include "cc/layers/texture_layer.h"
  #include "cc/trees/layer_tree_host.h"
-@@ -1292,6 +1294,56 @@
+@@ -1479,6 +1481,56 @@ String HTMLCanvasElement::ToDataURLInternal(
  
    scoped_refptr<StaticBitmapImage> image_bitmap = Snapshot(source_buffer);
    if (image_bitmap) {
@@ -47,7 +47,7 @@
 +
 +          // 对副本应用指纹保护修改（不影响原始数据）
 +          StaticBitmapImage::ShuffleSubchannelColorData(
-+              pixel_buffer.data(), image_info, 0, 0);
++              pixel_buffer.data(), image_info);
 +
 +          // 用修改后的像素数据创建完全新的图像对象
 +          sk_sp<SkData> modified_data = SkData::MakeWithCopy(pixel_buffer.data(), buffer_size);

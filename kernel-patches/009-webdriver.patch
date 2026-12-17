@@ -1,6 +1,6 @@
 --- a/third_party/blink/renderer/core/frame/navigator.cc
 +++ b/third_party/blink/renderer/core/frame/navigator.cc
-@@ -115,9 +115,6 @@
+@@ -96,9 +96,6 @@ bool Navigator::cookieEnabled() const {
  }
  
  bool Navigator::webdriver() const {
