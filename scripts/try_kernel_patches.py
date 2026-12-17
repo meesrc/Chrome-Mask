@@ -5,6 +5,7 @@ patches for those files, then ours one by one, and reports how each landed.
 It needs git and patch on PATH (Git Bash has both) and compiles nothing.
 
     python scripts/try_kernel_patches.py 159.0.8154.58 <empty work dir> [patch dir]
+    CM_UGC=<repo url>#<branch> python scripts/try_kernel_patches.py ...   # untagged update
 
 "F0" is an exact match. "F2"/"F3" means patch guessed: read where the code went,
 because it can land in the wrong function and still compile (this moved the
@@ -57,8 +58,11 @@ texts = {n: read(ours, n) for n in names}
 files = {f for t in texts.values() for f, _, _ in sections(t)}
 
 # Line endings must stay LF: a converted clone makes every base patch fail.
-git('clone', '-q', '--depth', '1', '-b', ver + '-1',
-    'https://github.com/ungoogled-software/ungoogled-chromium.git', ugc, cwd=work)
+# CM_UGC=<repo url>#<branch> tries an ungoogled-chromium update that is not
+# tagged yet, such as an open pull request.
+ugc_repo, _, ugc_ref = os.environ.get('CM_UGC', '').partition('#')
+git('clone', '-q', '--depth', '1', '-b', ugc_ref or ver + '-1',
+    ugc_repo or 'https://github.com/ungoogled-software/ungoogled-chromium.git', ugc, cwd=work)
 raw = 'https://raw.githubusercontent.com/'
 deps = get(f'{raw}chromium/chromium/{ver}/DEPS') or sys.exit('no such Chromium version')
 v8 = re.search(r"'v8_revision': '([0-9a-f]+)'", deps.decode()).group(1)

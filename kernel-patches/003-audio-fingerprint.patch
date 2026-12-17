@@ -1,8 +1,10 @@
 --- a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
 +++ b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
-@@ -27,9 +27,11 @@
+@@ -26,10 +26,13 @@
+ #include "third_party/blink/renderer/modules/webaudio/offline_audio_context.h"
  
  #include <optional>
++#include <string>
  
 +#include "base/command_line.h"
  #include "base/metrics/histogram_functions.h"
@@ -12,43 +14,68 @@
  #include "media/base/audio_glitch_info.h"
  #include "third_party/blink/public/platform/platform.h"
  #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
-@@ -185,6 +187,22 @@ OfflineAudioContext* OfflineAudioContext::Create(
-                                    render_quantum_frames, exception_state);
+@@ -38,6 +41,7 @@
+ #include "third_party/blink/renderer/core/dom/dom_exception.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
++#include "third_party/blink/renderer/modules/webaudio/audio_buffer.h"
+ #include "third_party/blink/renderer/modules/webaudio/audio_listener.h"
+ #include "third_party/blink/renderer/modules/webaudio/deferred_task_handler.h"
+ #include "third_party/blink/renderer/modules/webaudio/offline_audio_completion_event.h"
+@@ -559,6 +563,47 @@ ScriptPromise<IDLUndefined> OfflineAudioContext::closeContext(
+   return promise;
  }
  
-+// 生成基于指纹的采样率噪声（范围 ±0.01）
-+float getSampleRateNoise(float sample_rate) {
-+    const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
-+    if (command_line->HasSwitch(switches::kFingerprint)) {
-+        std::string fingerprint_str = command_line->GetSwitchValueASCII(switches::kFingerprint);
-+        if (!fingerprint_str.empty()) {
-+            std::string combined = fingerprint_str + std::to_string(static_cast<int>(sample_rate)) + "samplerate";
-+            uint32_t hash = std::hash<std::string>{}(combined);
-+            // 生成 ±0.01 范围的噪声
-+            float noise = ((static_cast<float>(hash % 10000) / 10000.0f) - 0.5f) * 0.02f;
-+            return noise;
-+        }
++namespace {
++
++// Seeded noise for rendered audio, the surface fingerprinting scripts hash.
++//
++// Upstream nudged the context's sample rate instead, which a page sees directly:
++// `new OfflineAudioContext(1, 4410, 44100).sampleRate` came back as
++// 44100.0078125. Real Chrome reports exactly the rate it was given. Here the
++// rate stays real and only the rendered samples move, by at most a few units
++// in the last place of a float, the size of difference real hardware and
++// builds produce. Silence stays silent.
++void AddSeededNoise(AudioBuffer* buffer) {
++  const base::CommandLine* command_line =
++      base::CommandLine::ForCurrentProcess();
++  if (!buffer || !command_line->HasSwitch(switches::kFingerprint) ||
++      (command_line->HasSwitch(switches::kDisableSpoofing) &&
++       command_line->GetSwitchValueASCII(switches::kDisableSpoofing)
++               .find("audio") != std::string::npos)) {
++    return;
++  }
++  uint64_t state = std::hash<std::string>{}(
++      command_line->GetSwitchValueASCII(switches::kFingerprint) + "audio");
++  // Each sample moves by 1 or 2 units in the last place, up or down, in a
++  // pattern fixed by the seed. One factor for the whole buffer could only take
++  // a handful of distinct values in float precision, so many profiles would
++  // have shared an audio fingerprint.
++  constexpr float kUlp = 1.1920929e-7f;  // FLT_EPSILON
++  for (unsigned i = 0; i < buffer->numberOfChannels(); ++i) {
++    for (float& sample : buffer->getChannelData(i)->AsSpan()) {
++      state += 0x9E3779B97F4A7C15ull;  // splitmix64
++      uint64_t z = state;
++      z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
++      z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
++      z ^= z >> 31;
++      const float steps = (z & 1 ? 1.0f : 2.0f) * (z & 2 ? 1.0f : -1.0f);
++      sample *= 1.0f + steps * kUlp;
 +    }
-+    return 0.0f;
++  }
 +}
 +
- OfflineAudioContext::OfflineAudioContext(
-     LocalDOMWindow* window,
-     unsigned number_of_channels,
-@@ -196,8 +214,15 @@ OfflineAudioContext::OfflineAudioContext(
-                        ContextType::kOfflineContext,
-                        render_quantum_frames),
-       total_render_frames_(number_of_frames) {
-+  float adjusted_sample_rate = sample_rate;
-+  const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
-+  if (!command_line->HasSwitch(switches::kDisableSpoofing) ||
-+      command_line->GetSwitchValueASCII(switches::kDisableSpoofing).find("audio") == std::string::npos) {
-+    adjusted_sample_rate += getSampleRateNoise(sample_rate);
-+  }
++}  // namespace
 +
-   destination_node_ = OfflineAudioDestinationNode::Create(
--      this, number_of_channels, sample_rate);
-+      this, number_of_channels, adjusted_sample_rate);
-   Initialize();
- }
+ void OfflineAudioContext::OnChunkRendered() {
+   DCHECK(IsMainThread());
  
+@@ -577,6 +622,8 @@ void OfflineAudioContext::OnChunkRendered() {
+   Member<AudioBuffer> rendered_buffer = pending_render_targets_.front();
+ 
+   CHECK(rendered_buffer);
++  // Before the page can see it, through the promise or the complete event.
++  AddSeededNoise(rendered_buffer.Get());
+   // Keep the target queued across `Resolve()` so synchronous thenable getters
+   // can enqueue more chunks without starting a duplicate render.
+   resolver->Resolve(rendered_buffer.Get());
