@@ -218,6 +218,7 @@ type KernelChoice struct {
 	Caps        Caps   `json:"caps"`
 	Present     bool   `json:"present"`  // a runnable binary was found
 	Selected    bool   `json:"selected"` // currently chosen
+	MayFreeze   bool   `json:"mayFreeze"`
 }
 
 // KernelChoices lists the tested releases, any other official kernel already on
@@ -239,7 +240,7 @@ func KernelChoices() []KernelChoice {
 		out = append(out, KernelChoice{
 			Kind: "official", Version: version, Caps: capsIn(dir),
 			Present:  findBrowserBinary(dir) != "",
-			Selected: cur == "" && version == inUse,
+			Selected: cur == "" && version == inUse, MayFreeze: freezingKernels[version],
 		})
 		return &out[len(out)-1]
 	}
@@ -378,6 +379,10 @@ type FPStatus struct {
 	Caps Caps `json:"caps"`
 	// Custom is true for a kernel that is not one of the official downloads.
 	Custom bool `json:"custom"`
+	// MayFreeze is true for a version known to freeze pages.
+	MayFreeze bool `json:"mayFreeze"`
+	// Recommended is the version to suggest instead.
+	Recommended string `json:"recommended"`
 }
 
 func GetFPStatus() FPStatus {
@@ -385,12 +390,15 @@ func GetFPStatus() FPStatus {
 	if path == "" {
 		return FPStatus{}
 	}
+	version := InstalledVersion()
 	return FPStatus{
-		Installed: true,
-		Version:   InstalledVersion(),
-		Path:      path,
-		Caps:      KernelCaps(),
-		Custom:    KernelPath() != "",
+		Installed:   true,
+		Version:     version,
+		Path:        path,
+		Caps:        KernelCaps(),
+		Custom:      KernelPath() != "",
+		MayFreeze:   freezingKernels[version],
+		Recommended: RecommendedKernel(),
 	}
 }
 

@@ -8,7 +8,7 @@
 <body>
 
 <!-- FP-Chromium install banner — visible only until install completes -->
-<div id="fpBanner" class="fp-banner" style="display:none" onclick="openFpInstall()">
+<div id="fpBanner" class="fp-banner" style="display:none" onclick="onFpBanner()">
   <!-- Icons are inline stroke SVGs (currentColor), matching the sidebar. They sit
        beside the i18n span rather than inside it: I18N.apply() overwrites
        textContent, which would wipe any markup nested in the translated node. -->
@@ -16,8 +16,8 @@
     <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>
     <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
   </svg>
-  <span data-i18n="fp.banner.notInstalled"></span>
-  <span class="fp-banner-btn" data-i18n="fp.banner.action"></span>
+  <span id="fpBannerText"></span>
+  <span class="fp-banner-btn" id="fpBannerBtn"></span>
 </div>
 
 <!-- SIDEBAR -->

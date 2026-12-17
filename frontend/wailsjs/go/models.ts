@@ -22,6 +22,8 @@ export namespace browser {
 	    path: string;
 	    caps: Caps;
 	    custom: boolean;
+	    mayFreeze: boolean;
+	    recommended: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new FPStatus(source);
@@ -34,6 +36,8 @@ export namespace browser {
 	        this.path = source["path"];
 	        this.caps = this.convertValues(source["caps"], Caps);
 	        this.custom = source["custom"];
+	        this.mayFreeze = source["mayFreeze"];
+	        this.recommended = source["recommended"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -64,6 +68,7 @@ export namespace browser {
 	    caps: Caps;
 	    present: boolean;
 	    selected: boolean;
+	    mayFreeze: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new KernelChoice(source);
@@ -80,6 +85,7 @@ export namespace browser {
 	        this.caps = this.convertValues(source["caps"], Caps);
 	        this.present = source["present"];
 	        this.selected = source["selected"];
+	        this.mayFreeze = source["mayFreeze"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

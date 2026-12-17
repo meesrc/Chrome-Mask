@@ -137,7 +137,7 @@ export function loadApp({ apiImpl = {}, elements = {}, lang = 'zh-CN' } = {}) {
     ' moveProfileIntoGroup,' +
     ' composePxQuickLine, parsePxQuickLine, errText, relativeTime, countryName,' +
     ' stop, profileRowHTML, launch, batchLaunch, createAndMaybeLaunch, refreshSettings, onKernelSelect, doFpInstall,' +
-    ' cancelFpInstall, openFpInstall, resolveConfirm, saveKernelPath, COUNTRY_OPTS, I18N: window.I18N, tf };\n';
+    ' cancelFpInstall, openFpInstall, checkFpStatus, onFpBanner, resolveConfirm, saveKernelPath, COUNTRY_OPTS, I18N: window.I18N, tf };\n';
 
   vm.createContext(sandbox);
   // The real table, loaded first exactly as index.html does.

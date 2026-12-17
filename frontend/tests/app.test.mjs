@@ -835,3 +835,23 @@ test('switching to an older kernel names the windows it cannot open', async () =
   await again;
   assert.deepEqual(app.calls.SelectKernel, [['148.0.0.1']]);
 });
+
+// Existing users keep a kernel that freezes pages until they choose to leave it.
+test('a kernel known to freeze pages is warned about, not replaced', async () => {
+  let status = { installed: true, version: '150.0.0.1', mayFreeze: true, recommended: '148.0.0.1' };
+  const { app, kernels } = kernelApp({ FPBrowserStatus: () => status });
+  await app.checkFpStatus();
+  const text = app.getEl('fpBannerText').textContent;
+  assert.ok(text.includes('150.0.0.1') && text.includes('148.0.0.1'), text);
+  assert.equal(app.getEl('fpBanner').style.display, 'flex');
+  app.onFpBanner();
+  assert.equal(app.state.page, 'settings');
+  kernels[2].mayFreeze = true;
+  await app.refreshSettings();
+  assert.ok(app.getEl('set_kernel').innerHTML.includes(app.I18N.t('kern.mayFreeze')));
+  assert.ok(!app.calls.SelectKernel && !app.calls.InstallKernel, 'nothing is changed for the user');
+
+  status = { installed: true, version: '148.0.0.1', mayFreeze: false };
+  await app.checkFpStatus();
+  assert.equal(app.getEl('fpBanner').style.display, 'none');
+});

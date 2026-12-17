@@ -1893,11 +1893,22 @@ function syncPreviewVersion() {
   renderFpEditor();
 }
 
+// The banner asks for a kernel when there is none, and warns about one known to
+// freeze pages. It never replaces that kernel: doing so locks its windows out.
 function updateFpBanner(status) {
-  const banner = document.getElementById("fpBanner");
-  const shown = !(status && status.installed);
-  if (banner) banner.style.display = shown ? "flex" : "none";
+  const missing = !(status && status.installed);
+  const freezing = !missing && !!status.mayFreeze;
+  const shown = missing || freezing;
+  state.bannerTo = freezing ? "settings" : "install";
+  document.getElementById("fpBannerText").textContent = freezing
+    ? tf("kern.freezeBanner", status.version, status.recommended) : t("fp.banner.notInstalled");
+  document.getElementById("fpBannerBtn").textContent = t(freezing ? "kern.freezeAction" : "fp.banner.action");
+  document.getElementById("fpBanner").style.display = shown ? "flex" : "none";
   document.body.classList.toggle("has-fp-banner", shown);
+}
+
+function onFpBanner() {
+  if (state.bannerTo === "settings") goto("settings"); else openFpInstall();
 }
 
 // ensureFPInstalled checks status fresh; if not installed, opens the modal
@@ -2040,6 +2051,7 @@ function kernelLabel(k) {
   if (k.size) bits.push(megabytes(k.size) + " MB");
   if (k.recommended) bits.push(t("kern.recommended"));
   if (!own && !k.tested) bits.push(t("kern.untested"));
+  if (k.mayFreeze) bits.push(t("kern.mayFreeze"));
   if (k.caps && k.caps.screenSpoofing) bits.push(t("kern.screen"));
   if (k.caps && k.caps.translate) bits.push(t("kern.translate"));
   if (!k.present) bits.push(t(own ? "kern.missing" : "kern.notDownloaded"));

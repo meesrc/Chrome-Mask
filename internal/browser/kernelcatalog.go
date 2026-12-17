@@ -18,15 +18,31 @@ type KernelRelease struct {
 // Windows x64 only, the one platform the app ships for. The digest and size are
 // in the release's API entry (assets[].digest / .size); check the digest against
 // a real download before trusting it.
+//
+// 150.0.7871.186 is left out on purpose: with fingerprinting on, reading back a
+// canvas that has any colour on it freezes the page, which is what most
+// fingerprint scripts and some ordinary sites (x.com) do. Upstream issues 94,
+// 104 and 114; 144, 148 and our own 151 are fine.
 var testedKernels = []KernelRelease{
 	{
-		Version:     "150.0.7871.186",
-		URL:         "https://github.com/adryfish/fingerprint-chromium/releases/download/150.0.7871.186/ungoogled-chromium_150.0.7871.186-1.1_windows_x64.zip",
-		SHA256:      "4d549c326e51ebbabf562fd365eb5380d9d4a81200da2c60f075c688d9a77e03",
-		Size:        193743241,
+		Version:     "148.0.7778.215",
+		URL:         "https://github.com/adryfish/fingerprint-chromium/releases/download/148.0.7778.215/ungoogled-chromium_148.0.7778.215-1.1_windows_x64.zip",
+		SHA256:      "9ef3f471b7a6641b4224532522b29141ce3746e27d55788d88e2fd951f362579",
+		Size:        189767686,
 		Recommended: true,
 	},
+	{
+		Version: "144.0.7559.132",
+		URL:     "https://github.com/adryfish/fingerprint-chromium/releases/download/144.0.7559.132/ungoogled-chromium_144.0.7559.132-1.1_windows_x64.zip",
+		SHA256:  "ab409667ca7ec3d67a060f1ffea8bd3a450b71ed54d17b361024986e7edd0996",
+		Size:    176796270,
+	},
 }
+
+// freezingKernels are versions older releases of the app installed that turned
+// out to freeze pages. They keep working — replacing a kernel locks its windows
+// out, so that is the user's call — but the UI warns about them.
+var freezingKernels = map[string]bool{"150.0.7871.186": true}
 
 func catalog() []KernelRelease {
 	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {

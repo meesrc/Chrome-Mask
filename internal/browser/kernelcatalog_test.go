@@ -22,6 +22,9 @@ func TestTestedKernelsAreComplete(t *testing.T) {
 		if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(r.SHA256) || r.Size <= 0 {
 			t.Errorf("%s: sha256 %q or size %d is wrong", r.Version, r.SHA256, r.Size)
 		}
+		if freezingKernels[r.Version] {
+			t.Errorf("%s: offered for download although it freezes pages", r.Version)
+		}
 		if r.Recommended {
 			recommended++
 		}
