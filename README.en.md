@@ -26,7 +26,7 @@ Notes:
 
 - **Windows**: random fingerprints, 28 device presets, edit, clone, groups, drag to reorder, search, start/stop/delete in bulk, restore tabs. A window can have its own password and can be hidden (it is listed only when you search for its full name).
 - **Proxies**: http / https / socks5 with username and password (no login prompt), bulk import, connectivity test. A change to the proxy pool is carried to the windows that use it.
-- **Xray nodes**: VLESS / VMess / Trojan / Shadowsocks. Paste a share link or fill in the fields. You need to put `xray.exe` from the [Xray](https://github.com/XTLS/Xray-core) release into `chrome-mask-data/xray/` yourself.
+- **Xray nodes**: VLESS / VMess / Trojan / Shadowsocks. Paste a share link or fill in the fields. The release package already carries the official `xray.exe` from [Xray](https://github.com/XTLS/Xray-core) in `chrome-mask-data/xray/`, so it works once unpacked.
 - **Security**: optional access password; the window list and proxy settings are encrypted with AES-256-GCM.
 - **Migration**: move to another computer with logins intact.
 - **Interface**: 11 languages (Simplified Chinese, Traditional Chinese, English, Japanese, Korean, German, French, Spanish, Portuguese, Russian, Vietnamese).
@@ -69,6 +69,7 @@ Requires Go and the [Wails v2 CLI](https://wails.io/) 2.13.0. The frontend tests
 
 ```powershell
 go -C tools install tool                    # installs the Wails CLI into ~/go/bin
+python scripts/package_release.py 1.2.2     # packs the release into build\dist, xray.exe included
 ```
 
 **Install the Wails CLI with the command above, not with `go install …/cmd/wails@v2.13.0`.** The latter brings a `golang.org/x/tools` that is too old: with a newer Go installed, `wails build` stops with `package "errors" without types was imported`. `tools/go.mod` pins a version that works.

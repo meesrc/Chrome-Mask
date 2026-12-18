@@ -26,7 +26,7 @@ Chromium 指纹浏览器，Go + Wails v2 桌面应用（Windows）。每个窗�
 
 - **窗口**：随机指纹、28 个机型预设、编辑、克隆、分组、拖动排序、搜索、批量启停删、记忆标签页；单个窗口可设访问密码、可隐藏（搜索完整名称才列出）
 - **代理**：http / https / socks5，支持账号密码（不弹认证框）、批量导入、连通测试；改了代理池会同步到使用它的窗口
-- **Xray 节点**：VLESS / VMess / Trojan / Shadowsocks，粘贴分享链接或逐项填写。需要自己把 [Xray](https://github.com/XTLS/Xray-core) 发布包里的 `xray.exe` 放进 `chrome-mask-data/xray/`
+- **Xray 节点**：VLESS / VMess / Trojan / Shadowsocks，粘贴分享链接或逐项填写。发布包已附带 [Xray](https://github.com/XTLS/Xray-core) 官方的 `xray.exe`（在 `chrome-mask-data/xray/`），解压即可用
 - **安全**：可选访问密码，窗口列表和代理配置用 AES-256-GCM 加密
 - **迁移**：连同登录状态一起搬到另一台电脑
 - **界面**：11 种语言（简中、繁中、英、日、韩、德、法、西、葡、俄、越）
@@ -69,6 +69,7 @@ node --test frontend/tests/app.test.mjs     # 前端测试
 
 ```powershell
 go -C tools install tool                    # 安装 Wails CLI 到 ~/go/bin
+python scripts/package_release.py 1.2.2     # 打发布包到 build\dist，含 xray.exe
 ```
 
 **请用上面这条命令安装 Wails CLI，不要用 `go install …/cmd/wails@v2.13.0`。** 后者带的 `golang.org/x/tools` 太旧，本机 Go 比它新时 `wails build` 会报 `package "errors" without types was imported`；`tools/go.mod` 把它固定在能用的版本。

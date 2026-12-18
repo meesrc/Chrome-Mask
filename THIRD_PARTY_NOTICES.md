@@ -22,6 +22,18 @@ ungoogled-chromium; patches 000–018 in kernel-patches/ were ported from
 fingerprint-chromium. For the components inside Chromium itself, see
 chrome://credits in that kernel.
 
+## Xray
+
+发布包在 chrome-mask-data/xray/ 里附带 Xray-core 26.11.9 官方发布包中的 xray.exe，
+原样未改，不编入 chrome-mask.exe。它按 Mozilla Public License 2.0 授权，许可证原文是
+同目录的 LICENSE，源码在 https://github.com/XTLS/Xray-core/tree/v26.11.9 。
+
+The release package carries xray.exe from the official Xray-core 26.11.9 release
+in chrome-mask-data/xray/, unmodified and not compiled into chrome-mask.exe. It is
+licensed under the Mozilla Public License 2.0; the licence text is the LICENSE
+file in that folder, and the source is at
+https://github.com/XTLS/Xray-core/tree/v26.11.9 .
+
 ### Chromium
 
 ```text
