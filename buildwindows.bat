@@ -14,9 +14,11 @@ set "PATH=%PATH%;%USERPROFILE%\go\bin"
 
 cd /d "%~dp0"
 
-REM Build with the Go version go.mod pins, not whichever newer Go is installed.
-REM A release must not change compiler by accident, and the Wails CLI fails with
-REM "package ... without types was imported" on a Go newer than it knows.
+REM Build with the Go version go.mod pins, not whichever newer Go is installed:
+REM a release must not change compiler by accident. Plain `wails build` uses the
+REM installed Go instead. Install the Wails CLI with `go -C tools install tool`;
+REM one from a bare `go install ...@v2.13.0` stops with "package ... without
+REM types was imported" on a Go newer than its golang.org/x/tools can read.
 for /f "tokens=2" %%T in ('findstr /b /c:"toolchain " go.mod') do set "GOTOOLCHAIN=%%T"
 
 set "CLEANFLAG="

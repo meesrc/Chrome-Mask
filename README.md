@@ -65,7 +65,15 @@ node --test frontend/tests/app.test.mjs     # 前端测试
 
 **不要直接运行 `wails build -clean`**：它会清空 `build\bin`，连同里面的用户数据。
 
-需要 Go 和 [Wails v2 CLI](https://wails.io/) 2.13.0（`go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0`，装在 `~/go/bin`）；前端测试需要 Node。构建脚本按 `go.mod` 里 `toolchain` 一行固定 Go 版本，本机装了更新的 Go 也不受影响。
+需要 Go 和 [Wails v2 CLI](https://wails.io/) 2.13.0；前端测试需要 Node。
+
+```powershell
+go -C tools install tool                    # 安装 Wails CLI 到 ~/go/bin
+```
+
+**请用上面这条命令安装 Wails CLI，不要用 `go install …/cmd/wails@v2.13.0`。** 后者带的 `golang.org/x/tools` 太旧，本机 Go 比它新时 `wails build` 会报 `package "errors" without types was imported`；`tools/go.mod` 把它固定在能用的版本。
+
+构建脚本按 `go.mod` 里 `toolchain` 一行固定 Go 版本，发布版本用它构建；直接运行 `wails build` 则使用本机安装的 Go。
 
 ```
 main.go, app.go        入口；前端可调用的全部方法
@@ -81,6 +89,7 @@ internal/
   uierr/ fsutil/ model/   可翻译的错误码、原子写文件、数据结构
 frontend/dist/         手写 HTML/CSS/JS，无打包器；文案全部在 i18n.js
 kernel-patches/        自编译内核的补丁集，一个 Chromium 大版本一个目录
+tools/                 固定 Wails CLI 及其依赖版本的独立模块，只用于安装工具
 ```
 
 ## 第三方组件

@@ -65,7 +65,15 @@ node --test frontend/tests/app.test.mjs     # frontend tests
 
 **Do not run `wails build -clean` directly**: it empties `build\bin`, including the user data inside it.
 
-Requires Go and the [Wails v2 CLI](https://wails.io/) 2.13.0 (`go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0`, installed in `~/go/bin`). The frontend tests need Node. The build script uses the Go version on the `toolchain` line of `go.mod`, even when a newer Go is installed.
+Requires Go and the [Wails v2 CLI](https://wails.io/) 2.13.0. The frontend tests need Node.
+
+```powershell
+go -C tools install tool                    # installs the Wails CLI into ~/go/bin
+```
+
+**Install the Wails CLI with the command above, not with `go install …/cmd/wails@v2.13.0`.** The latter brings a `golang.org/x/tools` that is too old: with a newer Go installed, `wails build` stops with `package "errors" without types was imported`. `tools/go.mod` pins a version that works.
+
+The build script uses the Go version on the `toolchain` line of `go.mod`, and releases are built with it. Plain `wails build` uses the Go that is installed.
 
 ```
 main.go, app.go        entry point; every method the frontend can call
@@ -81,6 +89,7 @@ internal/
   uierr/ fsutil/ model/   translatable error codes, atomic file writes, data structures
 frontend/dist/         hand-written HTML/CSS/JS, no bundler; all text is in i18n.js
 kernel-patches/        patches for the self-built kernel, one folder per Chromium major version
+tools/                 separate module that pins the Wails CLI and its dependencies; only used to install the tool
 ```
 
 ## Third-party components
