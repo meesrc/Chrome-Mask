@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -485,5 +486,15 @@ func TestFieldsTypedByHand(t *testing.T) {
 	}
 	if _, err := (&Fields{Protocol: "vless", Address: "h", Port: 443, ID: uuid, Network: "kcp"}).ToLink(); err == nil || !strings.Contains(err.Error(), "xrayUnsupported") {
 		t.Errorf("kcp: %v", err)
+	}
+}
+
+// The app passes a folder relative to its working directory.
+func TestSetDirMakesTheProgramPathAbsolute(t *testing.T) {
+	old := dir
+	t.Cleanup(func() { dir = old })
+	SetDir(filepath.Join("chrome-mask-data", "xray"))
+	if !filepath.IsAbs(BinaryPath()) {
+		t.Fatalf("program path is relative: %s", BinaryPath())
 	}
 }

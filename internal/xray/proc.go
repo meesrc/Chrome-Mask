@@ -18,7 +18,17 @@ import (
 var dir string
 
 // SetDir tells the package where the Xray program lives: <data>/xray.
-func SetDir(d string) { dir = d }
+//
+// The folder is kept absolute. Start runs the program with that folder as its
+// working directory, and a relative program path is then looked up inside it,
+// so "chrome-mask-data/xray/xray.exe" was searched for under
+// "chrome-mask-data/xray/" and never found.
+func SetDir(d string) {
+	if abs, err := filepath.Abs(d); err == nil {
+		d = abs
+	}
+	dir = d
+}
 
 // BinaryPath is where the Xray program is expected.
 func BinaryPath() string {
