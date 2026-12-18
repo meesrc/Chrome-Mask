@@ -5,7 +5,7 @@
 // 150.0.7871.186 freezes here every time, yet passes a check that only looks at
 // the user agent. It also checks that reading WebGL pixels leaves the memory after
 // the page's buffer alone; 144, 148 and our 151 do not.
-// Part of docs/kernel-release-checklist.md.
+// Part of the kernel release checklist.
 import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';

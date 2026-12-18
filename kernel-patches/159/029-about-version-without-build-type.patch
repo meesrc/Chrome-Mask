@@ -1,0 +1,56 @@
+--- a/chrome/browser/ui/webui/version/version_ui.cc
++++ b/chrome/browser/ui/webui/version/version_ui.cc
+@@ -338,14 +338,34 @@
+ #if !BUILDFLAG(IS_ANDROID)
+ // static
+ std::u16string VersionUI::GetAnnotatedVersionStringForUi() {
+-  return l10n_util::GetStringFUTF16(
++  // The About page shows the version without the build type. The brackets
++  // around it belong to the translated message, so the build type is passed as
++  // a placeholder and removed together with them afterwards.
++  static constexpr char16_t kBuildTypeMarker = u'\uE000';
++  std::u16string text = l10n_util::GetStringFUTF16(
+       IDS_SETTINGS_ABOUT_PAGE_BROWSER_VERSION,
+       base::UTF8ToUTF16(version_info::GetVersionNumber()),
+       base::UTF8ToUTF16(GetVersionInformationalSuffix()),
+-      l10n_util::GetStringUTF16(version_info::IsOfficialBuild()
+-                                    ? IDS_VERSION_UI_OFFICIAL
+-                                    : IDS_VERSION_UI_UNOFFICIAL),
++      std::u16string(1, kBuildTypeMarker),
+       base::UTF8ToUTF16(GetProductModifier()),
+       l10n_util::GetStringUTF16(VersionUI::VersionProcessorVariation()));
++  size_t begin = text.find(kBuildTypeMarker);
++  if (begin == std::u16string::npos) {
++    return text;
++  }
++  size_t end = begin + 1;
++  if (begin > 0 && (text[begin - 1] == u'(' || text[begin - 1] == u'\uFF08')) {
++    --begin;
++  }
++  if (end < text.size() && (text[end] == u')' || text[end] == u'\uFF09')) {
++    ++end;
++  }
++  // Removing "(x)" from "a (x) b" leaves two spaces; keep one.
++  if (begin > 0 && text[begin - 1] == u' ' && end < text.size() &&
++      text[end] == u' ') {
++    ++end;
++  }
++  text.erase(begin, end - begin);
++  return text;
+ }
+ #endif  // !BUILDFLAG(IS_ANDROID)
+--- a/components/version_ui_strings.grdp
++++ b/components/version_ui_strings.grdp
+@@ -4,10 +4,10 @@
+     About Version
+   </message>
+   <message name="IDS_VERSION_UI_OFFICIAL" desc="official build on the about:version page">
+-    Official Build, ungoogled-chromium
++    Official Build
+   </message>
+   <message name="IDS_VERSION_UI_UNOFFICIAL" desc="unofficial build on the about:version page">
+-    Developer Build, ungoogled-chromium
++    Developer Build
+   </message>
+   <message name="IDS_VERSION_UI_32BIT" desc="32-bit on the chrome://version page">
+     (32-bit)

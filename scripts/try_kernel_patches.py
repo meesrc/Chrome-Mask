@@ -1,10 +1,11 @@
-"""Try kernel-patches/ on another Chromium version without a full source tree.
+"""Try kernel-patches/<version>/ on another Chromium version without a full source tree.
 
 Downloads only the files our patches touch, applies the ungoogled-chromium
 patches for those files, then ours one by one, and reports how each landed.
 It needs git and patch on PATH (Git Bash has both) and compiles nothing.
 
     python scripts/try_kernel_patches.py 159.0.8154.58 <empty work dir> [patch dir]
+    # [patch dir] defaults to the newest version folder under kernel-patches/
     CM_UGC=<repo url>#<branch> python scripts/try_kernel_patches.py ...   # untagged update
 
 "F0" is an exact match. "F2"/"F3" means patch guessed: read where the code went,
@@ -15,7 +16,8 @@ port. The result is left in <work dir>/src, one git commit per patch.
 import concurrent.futures as cf, os, re, shutil, subprocess, sys, urllib.request
 
 ver, work = sys.argv[1], os.path.abspath(sys.argv[2])
-ours = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(__file__), '..', 'kernel-patches')
+root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'kernel-patches')
+ours = sys.argv[3] if len(sys.argv) > 3 else os.path.join(root, max((d for d in os.listdir(root) if d.isdigit()), key=int))
 if os.path.isdir(work) and os.listdir(work):
     sys.exit('work dir must be empty: ' + work)
 patch = shutil.which('patch') or sys.exit('patch not found; run from Git Bash')

@@ -1,0 +1,15 @@
+# Capabilities this self-built kernel has beyond the upstream release.
+# One per line; lines starting with '#' are comments.
+# No file at all = treat as a stock upstream release.
+# 自编译内核相比上游发行版多出的能力，一行一个。无此文件 = 按上游发行版对待。
+
+screen-spoofing
+device-memory
+
+# translate -- off for now. The kernel patches lift the Google API key gates so
+# the menu item appears, but translating text still calls translate_a/t, which
+# returns 403 without a key (clicking it does nothing).
+# translate 暂时关闭：补丁已解除 API key 门闩、菜单能出来，但真正翻译文本的
+# translate_a/t 接口仍需 Google API key，无 key 返回 403（点了没反应）。
+# 要启用：申请 key 后取消下面这行的注释，并给浏览器注入 GOOGLE_API_KEY 环境变量。
+# translate

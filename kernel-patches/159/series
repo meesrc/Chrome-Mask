@@ -22,3 +22,4 @@ extra/chromemask/025-hide-translate-menu-item-when-off.patch
 extra/chromemask/026-device-memory.patch
 extra/chromemask/027-restore-webstore-install.patch
 extra/chromemask/028-webstore-ntp-tile-url.patch
+extra/chromemask/029-about-version-without-build-type.patch
