@@ -65,7 +65,7 @@ node --test frontend/tests/app.test.mjs     # frontend tests
 
 **Do not run `wails build -clean` directly**: it empties `build\bin`, including the user data inside it.
 
-Requires Go and the [Wails v2 CLI](https://wails.io/) (installed in `~/go/bin`). The frontend tests need Node.
+Requires Go and the [Wails v2 CLI](https://wails.io/) 2.13.0 (`go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0`, installed in `~/go/bin`). The frontend tests need Node. The build script uses the Go version on the `toolchain` line of `go.mod`, even when a newer Go is installed.
 
 ```
 main.go, app.go        entry point; every method the frontend can call

@@ -65,7 +65,7 @@ node --test frontend/tests/app.test.mjs     # 前端测试
 
 **不要直接运行 `wails build -clean`**：它会清空 `build\bin`，连同里面的用户数据。
 
-需要 Go、[Wails v2 CLI](https://wails.io/)（装在 `~/go/bin`）；前端测试需要 Node。
+需要 Go 和 [Wails v2 CLI](https://wails.io/) 2.13.0（`go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0`，装在 `~/go/bin`）；前端测试需要 Node。构建脚本按 `go.mod` 里 `toolchain` 一行固定 Go 版本，本机装了更新的 Go 也不受影响。
 
 ```
 main.go, app.go        入口；前端可调用的全部方法

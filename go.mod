@@ -6,7 +6,7 @@ toolchain go1.26.12
 
 require (
 	github.com/google/uuid v1.6.0
-	github.com/wailsapp/wails/v2 v2.12.0
+	github.com/wailsapp/wails/v2 v2.13.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 )

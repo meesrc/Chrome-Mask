@@ -124,7 +124,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## chrome-mask.exe 内含的组件 / Compiled into chrome-mask.exe
 
-### Go 1.27.4
+### Go 1.26.12
 
 ```text
 Copyright 2009 The Go Authors.
@@ -772,7 +772,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### github.com/wailsapp/wails/v2 v2.12.0 — LICENSE
+### github.com/wailsapp/wails/v2 v2.13.0 — LICENSE
 
 ```text
 MIT License
@@ -798,7 +798,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### github.com/wailsapp/wails/v2 v2.12.0 — internal/frontend/desktop/windows/winc/LICENSE
+### github.com/wailsapp/wails/v2 v2.13.0 — internal/frontend/desktop/windows/winc/LICENSE
 
 ```text
 MIT License
@@ -824,7 +824,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### github.com/wailsapp/wails/v2 v2.12.0 — internal/go-common-file-dialog/LICENSE
+### github.com/wailsapp/wails/v2 v2.13.0 — internal/go-common-file-dialog/LICENSE
 
 ```text
 MIT License
@@ -850,7 +850,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### github.com/wailsapp/wails/v2 v2.12.0 — internal/typescriptify/LICENSE.txt
+### github.com/wailsapp/wails/v2 v2.13.0 — internal/typescriptify/LICENSE.txt
 
 ```text
 Apache License

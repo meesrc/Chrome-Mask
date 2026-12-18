@@ -14,6 +14,11 @@ set "PATH=%PATH%;%USERPROFILE%\go\bin"
 
 cd /d "%~dp0"
 
+REM Build with the Go version go.mod pins, not whichever newer Go is installed.
+REM A release must not change compiler by accident, and the Wails CLI fails with
+REM "package ... without types was imported" on a Go newer than it knows.
+for /f "tokens=2" %%T in ('findstr /b /c:"toolchain " go.mod') do set "GOTOOLCHAIN=%%T"
+
 set "CLEANFLAG="
 if /i "%~1"=="clean" set "CLEANFLAG=-clean"
 
