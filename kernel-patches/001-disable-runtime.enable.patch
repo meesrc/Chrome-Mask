@@ -1,6 +1,6 @@
 --- a/v8/src/inspector/v8-runtime-agent-impl.cc
 +++ b/v8/src/inspector/v8-runtime-agent-impl.cc
-@@ -1071,32 +1071,35 @@
+@@ -1150,32 +1150,35 @@ void V8RuntimeAgentImpl::bindingCalled(const String16& name,
  }
  
  void V8RuntimeAgentImpl::addBindings(InspectedContext* context) {
@@ -62,7 +62,7 @@
  }
  
  void V8RuntimeAgentImpl::restore() {
-@@ -1229,7 +1232,7 @@
+@@ -1310,7 +1313,7 @@ void V8RuntimeAgentImpl::inspect(
  }
  
  void V8RuntimeAgentImpl::messageAdded(V8ConsoleMessage* message) {
@@ -73,7 +73,7 @@
  bool V8RuntimeAgentImpl::reportMessage(V8ConsoleMessage* message,
 --- a/v8/src/inspector/v8-runtime-agent-impl.h
 +++ b/v8/src/inspector/v8-runtime-agent-impl.h
-@@ -160,7 +160,7 @@
+@@ -160,7 +160,7 @@ class V8RuntimeAgentImpl : public protocol::Runtime::Backend {
                 std::unique_ptr<protocol::DictionaryValue> hints,
                 int executionContextId);
    void messageAdded(V8ConsoleMessage*);

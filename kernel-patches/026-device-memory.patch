@@ -1,6 +1,6 @@
 --- a/components/ungoogled/ungoogled_switches.cc
 +++ b/components/ungoogled/ungoogled_switches.cc
-@@ -48,6 +48,11 @@
+@@ -48,6 +48,11 @@ const char kFingerprintPlatformVersion[] = "fingerprint-platform-version";
  // Specify the location
  const char kFingerprintLocation[] = "fingerprint-location";
  
@@ -14,7 +14,7 @@
  
 --- a/components/ungoogled/ungoogled_switches.h
 +++ b/components/ungoogled/ungoogled_switches.h
-@@ -23,6 +23,7 @@
+@@ -23,6 +23,7 @@ COMPONENT_EXPORT(UNGOOGLED) extern const char kFingerprintScreenWidth[];
  COMPONENT_EXPORT(UNGOOGLED) extern const char kFingerprintScreenHeight[];
  COMPONENT_EXPORT(UNGOOGLED) extern const char kFingerprintDeviceScaleFactor[];
  COMPONENT_EXPORT(UNGOOGLED) extern const char kFingerprintHardwareConcurrency[];
@@ -24,7 +24,7 @@
  COMPONENT_EXPORT(UNGOOGLED) extern const char kFingerprintLocation[];
 --- a/content/browser/renderer_host/render_process_host_impl.cc
 +++ b/content/browser/renderer_host/render_process_host_impl.cc
-@@ -3908,6 +3908,7 @@
+@@ -4012,6 +4012,7 @@ void RenderProcessHostImpl::PropagateBrowserCommandLineToRenderer(
        switches::kFingerprintScreenHeight,
        switches::kFingerprintDeviceScaleFactor,
        switches::kFingerprintHardwareConcurrency,
@@ -34,17 +34,18 @@
        switches::kFingerprintLocation,
 --- a/third_party/blink/renderer/core/frame/navigator_device_memory.cc
 +++ b/third_party/blink/renderer/core/frame/navigator_device_memory.cc
-@@ -4,6 +4,9 @@
+@@ -4,6 +4,10 @@
  
  #include "third_party/blink/renderer/core/frame/navigator_device_memory.h"
  
 +#include "base/command_line.h"
 +#include "base/strings/string_number_conversions.h"
 +#include "components/ungoogled/ungoogled_switches.h"
- 
++
  #include "third_party/blink/public/common/device_memory/approximated_device_memory.h"
  #include "third_party/blink/public/mojom/use_counter/metrics/web_feature.mojom-shared.h"
-@@ -13,9 +16,32 @@
+ #include "third_party/blink/renderer/core/dom/document.h"
+@@ -12,8 +16,32 @@
  namespace blink {
  
  float NavigatorDeviceMemory::deviceMemory() const {
@@ -77,5 +78,4 @@
 -  // return ApproximatedDeviceMemory::GetApproximatedDeviceMemory();
  }
  
--
  }  // namespace blink

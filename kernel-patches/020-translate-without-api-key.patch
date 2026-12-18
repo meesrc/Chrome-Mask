@@ -1,6 +1,6 @@
 --- a/components/translate/core/browser/translate_manager.cc
 +++ b/components/translate/core/browser/translate_manager.cc
-@@ -866,8 +866,11 @@
+@@ -989,8 +989,11 @@ void TranslateManager::FilterIsTranslatePossible(
    }
  
    const base::CommandLine& command_line = *base::CommandLine::ForCurrentProcess();

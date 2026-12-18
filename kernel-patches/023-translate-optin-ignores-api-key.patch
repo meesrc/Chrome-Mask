@@ -1,8 +1,8 @@
 --- a/components/translate/core/browser/translate_manager.cc
 +++ b/components/translate/core/browser/translate_manager.cc
-@@ -58,6 +58,24 @@
- 
- namespace {
+@@ -68,6 +68,24 @@ using ::base::i18n::GetLanguageTagFromString;
+ using ::base::i18n::LanguageTag;
+ using ::base::i18n::LanguageTagConverter;
  
 +// True when the user asked for translation explicitly with
 +// --translate-script-url. This build has no Google API keys (google_api_key=""
@@ -25,7 +25,7 @@
  // Callbacks for translate errors.
  TranslateManager::TranslateErrorCallbackList* g_error_callback_list_ = nullptr;
  
-@@ -174,7 +192,8 @@
+@@ -213,7 +231,8 @@ bool TranslateManager::CanManuallyTranslateInternal(bool menu_logging,
    }
  
    if (!ignore_missing_key_for_testing_ &&
@@ -35,7 +35,7 @@
      if (!menu_logging) {
        return false;
      }
-@@ -696,7 +715,8 @@
+@@ -808,7 +827,8 @@ void TranslateManager::SetIgnoreMissingKeyForTesting(bool ignore) {
  bool TranslateManager::IsAvailable(const TranslatePrefs* prefs) {
    // These conditions mirror the conditions in InitiateTranslation.
    return (ignore_missing_key_for_testing_ ||

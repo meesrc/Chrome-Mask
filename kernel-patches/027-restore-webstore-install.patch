@@ -4,10 +4,23 @@
 # installing extensions from the store; we deliberately want that path,
 # so this restores both function bodies to upstream. Applied AFTER inox
 # 0005 in the series. No new includes needed (inox left them in place).
+# On 159 the folder constant is gone from the base too, so it is restored as well.
 
 --- a/extensions/browser/webstore_installer.cc
 +++ b/extensions/browser/webstore_installer.cc
-@@ -483,6 +483,21 @@
+@@ -98,6 +98,11 @@ const char kAuthUserQueryKey[] = "authuser";
+ 
+ constexpr base::TimeDelta kTimeRemainingThreshold = base::Seconds(1);
+ 
++// Folder for downloading crx files from the webstore. This is used so that the
++// crx files don't go via the usual downloads folder.
++const base::FilePath::CharType kWebstoreDownloadFolder[] =
++    FILE_PATH_LITERAL("Webstore Downloads");
++
+ base::FilePath* g_download_directory_for_tests = nullptr;
+ 
+ [[maybe_unused]]
+@@ -477,6 +482,21 @@ void WebstoreInstaller::DownloadNextPendingModule() {
  
  void WebstoreInstaller::DownloadCrx(const ExtensionId& extension_id,
                                      InstallSource source) {
@@ -29,7 +42,7 @@
  }
  
  // http://crbug.com/40957413
-@@ -640,6 +655,24 @@
+@@ -631,6 +651,24 @@ void WebstoreInstaller::UpdateDownloadProgress() {
  void WebstoreInstaller::StartCrxInstaller(const DownloadItem& download) {
    DCHECK_CURRENTLY_ON(BrowserThread::UI);
    DCHECK(!crx_installer_.get());

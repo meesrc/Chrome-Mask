@@ -1,39 +1,14 @@
 --- a/components/embedder_support/user_agent_utils.cc
 +++ b/components/embedder_support/user_agent_utils.cc
 @@ -30,6 +30,7 @@
- #include "components/embedder_support/switches.h"
- #include "components/policy/core/common/policy_pref_names.h"
- #include "components/prefs/pref_service.h"
-+#include "components/ungoogled/ungoogled_switches.h"
- #include "components/version_info/version_info.h"
  #include "net/http/http_util.h"
  #include "third_party/blink/public/common/features.h"
-@@ -217,9 +218,6 @@
- // depending on the Reduce User-Agent reduction phase features.
- std::string GetUserAgentInternal() {
-   std::string product = GetProductAndVersion();
--  if (base::CommandLine::ForCurrentProcess()->HasSwitch(kHeadless)) {
--    product.insert(0, "Headless");
--  }
+ #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
++#include "components/ungoogled/ungoogled_switches.h"
  
- #if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
-   if (base::CommandLine::ForCurrentProcess()->HasSwitch(kUseMobileUserAgent)) {
-@@ -227,9 +225,11 @@
-   }
- #endif
- 
--  return ShouldSendUserAgentUnifiedPlatform()
--             ? BuildUnifiedPlatformUserAgentFromProduct(product)
--             : BuildUserAgentFromProduct(product);
-+  std::string user_agent = ShouldSendUserAgentUnifiedPlatform()
-+                               ? BuildUnifiedPlatformUserAgentFromProduct(product)
-+                               : BuildUserAgentFromProduct(product);
-+  user_agent += blink::GetUserAgentFingerprintBrandInfo();
-+  return user_agent;
- }
- 
- // Generate random order list based on the input size and seed.
-@@ -281,6 +281,19 @@
+ #if BUILDFLAG(IS_WIN)
+ #include <windows.h>
+@@ -258,6 +259,19 @@ blink::UserAgentBrandList ShuffleBrandList(
  }
  
  std::string GetUserAgentPlatform() {
@@ -53,7 +28,7 @@
  #if BUILDFLAG(IS_WIN)
    return "";
  #elif BUILDFLAG(IS_MAC)
-@@ -301,6 +314,18 @@
+@@ -278,6 +292,18 @@ std::string GetUserAgentPlatform() {
  }
  
  std::string GetUnifiedPlatform() {
@@ -72,6 +47,31 @@
  #if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_CHROMEOS)
    // This constant is only used on Android (desktop) and Linux.
    constexpr char kUnifiedPlatformChromeOSX64[] = "X11; CrOS x86_64 14541.0.0";
+@@ -448,9 +474,6 @@ std::string BuildUserAgentFromProduct(const std::string& product) {
+ // depending on the Reduce User-Agent reduction phase features.
+ std::string GetUserAgentInternal() {
+   std::string product = GetProductAndVersion();
+-  if (base::CommandLine::ForCurrentProcess()->HasSwitch(kHeadless)) {
+-    product.insert(0, "Headless");
+-  }
+ 
+ #if BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_IOS)
+   if (base::CommandLine::ForCurrentProcess()->HasSwitch(kUseMobileUserAgent)) {
+@@ -458,9 +481,11 @@ std::string GetUserAgentInternal() {
+   }
+ #endif
+ 
+-  return ShouldSendUserAgentUnifiedPlatform()
+-             ? BuildUnifiedPlatformUserAgentFromProduct(product)
+-             : BuildUserAgentFromProduct(product);
++  std::string user_agent = ShouldSendUserAgentUnifiedPlatform()
++                               ? BuildUnifiedPlatformUserAgentFromProduct(product)
++                               : BuildUserAgentFromProduct(product);
++  user_agent += blink::GetUserAgentFingerprintBrandInfo();
++  return user_agent;
+ }
+ 
+ }  // namespace
 --- a/components/ungoogled/BUILD.gn
 +++ b/components/ungoogled/BUILD.gn
 @@ -4,6 +4,7 @@
@@ -82,7 +82,7 @@
      "ungoogled_switches.h",
      "ungoogled_switches.cc",
    ]
---- a/components/ungoogled/fingerprint_data.h
+--- /dev/null
 +++ b/components/ungoogled/fingerprint_data.h
 @@ -0,0 +1,74 @@
 +// Copyright (c) 2020 The ungoogled-chromium Authors. All rights reserved.
@@ -161,7 +161,7 @@
 +#endif  // COMPONENTS_UNGOOGLED_FINGERPRINT_DATA_H_
 --- a/content/browser/client_hints/client_hints.cc
 +++ b/content/browser/client_hints/client_hints.cc
-@@ -710,6 +710,8 @@
+@@ -712,6 +712,8 @@ void UpdateNavigationRequestClientUaHeadersImpl(
      if (!ua_metadata.has_value())
        ua_metadata = delegate->GetUserAgentMetadata();
  
@@ -172,12 +172,13 @@
      // It's barred behind ShouldAddClientHints to make sure it's controlled by
 --- a/third_party/blink/common/user_agent/user_agent_metadata.cc
 +++ b/third_party/blink/common/user_agent/user_agent_metadata.cc
-@@ -6,8 +6,13 @@
+@@ -6,9 +6,14 @@
  
  #include <algorithm>
  
 +#include "base/command_line.h"
  #include "base/containers/span.h"
+ #include "base/containers/to_vector.h"
  #include "base/pickle.h"
 +#include "base/strings/string_number_conversions.h"
 +#include "base/strings/string_util.h"
@@ -186,7 +187,7 @@
  #include "net/http/structured_headers.h"
  #include "third_party/blink/public/common/features.h"
  
-@@ -24,6 +29,74 @@
+@@ -25,6 +30,74 @@ constexpr std::string_view kValidFormFactors[] = {
      blink::kXRFormFactor,      blink::kEInkFormFactor,
      blink::kWatchFormFactor};
  
@@ -261,7 +262,7 @@
  }  // namespace
  
  UserAgentBrandVersion::UserAgentBrandVersion(const std::string& ua_brand,
-@@ -232,4 +305,174 @@
+@@ -237,4 +310,174 @@ bool operator==(const UserAgentOverride& a, const UserAgentOverride& b) {
           a.ua_metadata_override == b.ua_metadata_override;
  }
  
@@ -438,7 +439,7 @@
  }  // namespace blink
 --- a/third_party/blink/public/common/user_agent/user_agent_metadata.h
 +++ b/third_party/blink/public/common/user_agent/user_agent_metadata.h
-@@ -106,6 +106,10 @@
+@@ -99,6 +99,10 @@ bool BLINK_COMMON_EXPORT operator==(const UserAgentMetadata& a,
  bool BLINK_COMMON_EXPORT operator==(const UserAgentOverride& a,
                                      const UserAgentOverride& b);
  
@@ -461,8 +462,8 @@
  #include "build/build_config.h"
  #include "third_party/blink/public/common/features.h"
  #include "third_party/blink/renderer/core/execution_context/execution_context.h"
-@@ -24,6 +26,19 @@
- namespace {
+@@ -32,6 +34,19 @@ constexpr char kLinuxX86_64[] = "Linux x86_64";
+ #endif
  
  String GetReducedNavigatorPlatform() {
 +const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
@@ -479,8 +480,8 @@
 +  }
 +}
  #if BUILDFLAG(IS_ANDROID)
-   return "Linux armv81";
- #elif BUILDFLAG(IS_MAC)
+   if (base::android::device_info::is_desktop() ||
+       base::android::device_info::is_xr()) {
 --- a/third_party/blink/renderer/core/frame/navigator.cc
 +++ b/third_party/blink/renderer/core/frame/navigator.cc
 @@ -21,6 +21,9 @@
@@ -493,8 +494,8 @@
  #include "third_party/blink/renderer/core/frame/navigator.h"
  
  #include "third_party/blink/renderer/bindings/core/v8/script_controller.h"
-@@ -56,6 +59,20 @@
- }
+@@ -40,6 +43,20 @@ namespace blink {
+ Navigator::Navigator(ExecutionContext* context) : NavigatorBase(context) {}
  
  String Navigator::platform() const {
 +  const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
@@ -511,12 +512,12 @@
 +    }
 +  }
 +
-   // TODO(955620): Consider changing devtools overrides to only allow overriding
-   // the platform with a frozen platform to distinguish between
-   // mobile and desktop when ReduceUserAgent is enabled.
+   if (!DomWindow())
+     return NavigatorBase::platform();
+   const String& platform_override =
 --- a/third_party/blink/renderer/core/frame/navigator_ua.cc
 +++ b/third_party/blink/renderer/core/frame/navigator_ua.cc
-@@ -19,6 +19,9 @@
+@@ -18,6 +18,9 @@ NavigatorUAData* NavigatorUA::userAgentData() {
      return ua_data;
  
    UserAgentMetadata metadata = GetUserAgentMetadata();
@@ -528,7 +529,7 @@
    ua_data->SetPlatform(String::FromUtf8(metadata.platform),
 --- a/third_party/blink/renderer/core/loader/frame_fetch_context.cc
 +++ b/third_party/blink/renderer/core/loader/frame_fetch_context.cc
-@@ -43,6 +43,7 @@
+@@ -42,6 +42,7 @@ BASE_FEATURE(kFastMemoryCacheWithDevTools, base::FEATURE_ENABLED_BY_DEFAULT);
  #include "base/memory/scoped_refptr.h"
  #include "base/metrics/histogram_functions.h"
  #include "base/metrics/histogram_macros.h"
@@ -536,7 +537,7 @@
  #include "build/build_config.h"
  #include "mojo/public/cpp/bindings/associated_remote.h"
  #include "net/http/structured_headers.h"
-@@ -743,6 +744,8 @@
+@@ -730,6 +731,8 @@ void FrameFetchContext::AddClientHintsIfNecessary(
  
    // Only send User Agent hints if the info is available
    if (ua) {

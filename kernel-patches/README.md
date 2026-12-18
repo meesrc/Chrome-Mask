@@ -3,6 +3,24 @@
 基座是**官方 [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium)
 `151.0.7922.71-1`**（BSD 3-Clause，版权见 `licenses/ungoogled-chromium.txt`）。
 
+> **2026-12-17：补丁已移植到 `159.0.8154.107`，Windows 版已编译通过并在本机测过。** 与编译用的源码零容差双向核对一致。
+> 常用网站、商店扩展安装、旧窗口升级和真实显卡上的 WebGL 还没测。
+> 现有的 151 内核对应 `main` 分支上的那一套补丁。
+>
+> 159.0.8154.107 含 236 个安全修复，ungoogled-chromium 还没打标签。基座用待合并的更新：
+> `https://github.com/Ahrotahn/ungoogled-chromium` 的提交 `bbad106a0920bbc2861c3196b60f7442200e85d9`。
+> 合并后换成正式标签，并重新试打。
+>
+> 本次修掉两个老问题：
+> - `016`：以前把所有未知格式都当成每像素 4 字节。网页读取 1～2 字节的格式时，会改写缓冲区外的内存，
+>   144、148、151 实测都会。现在只处理 RGBA 和 ALPHA 两种格式。
+> - `003`：以前改的是采样率，`new OfflineAudioContext(1, 4410, 44100).sampleRate` 报 44100.0078125，
+>   网页一行代码就能识别。现在采样率保持真实值，只在渲染结果里按种子逐个样本扰动 1～2 个最小精度单位。
+>
+> 编译时还要注意：
+> - `chrome.exe` 的版权信息里留着没替换的 `@LASTCHANGE_YEAR@`。
+> - Windows SDK 从 10.0.26100 升到 10.0.28000，`TOOLCHAIN_HASH` 变为 `3bfcb536c8`，旧工具链不能直接用。
+
 ## 来源与归属
 
 编号 `000`–`018` 的指纹补丁**移植自

@@ -11,9 +11,9 @@
 +#include "base/strings/string_number_conversions.h"
 +#include "components/ungoogled/ungoogled_switches.h"
  #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom-blink.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
  #include "third_party/blink/renderer/core/event_target_names.h"
- #include "third_party/blink/renderer/core/frame/local_dom_window.h"
-@@ -40,6 +45,45 @@
+@@ -41,6 +46,45 @@
  
  namespace blink {
  
@@ -59,7 +59,7 @@
  Screen::Screen(LocalDOMWindow* window, int64_t display_id)
      : ExecutionContextClient(window), display_id_(display_id) {}
  
-@@ -100,6 +144,12 @@
+@@ -109,6 +153,12 @@ unsigned Screen::colorDepth() const {
    if (!DomWindow()) {
      return unknown_color_depth;
    }
@@ -72,7 +72,7 @@
    return GetScreenInfo().depth == 0
               ? unknown_color_depth
               : base::saturated_cast<unsigned>(GetScreenInfo().depth);
-@@ -163,6 +213,14 @@
+@@ -172,6 +222,14 @@ bool Screen::isExtended() const {
  gfx::Rect Screen::GetRect(bool available) const {
    if (!DomWindow())
      return gfx::Rect();
