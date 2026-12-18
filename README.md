@@ -1,3 +1,5 @@
+**简体中文** | [English](README.en.md)
+
 # Chrome-Mask
 
 Chromium 指纹浏览器，Go + Wails v2 桌面应用（Windows）。每个窗口（Profile）是一个隔离的浏览器，有独立的指纹、代理和登录数据。
