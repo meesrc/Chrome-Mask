@@ -16,6 +16,20 @@ export namespace browser {
 	        this.deviceMemory = source["deviceMemory"];
 	    }
 	}
+	export class DownloadedKernel {
+	    path: string;
+	    version: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DownloadedKernel(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.version = source["version"];
+	    }
+	}
 	export class FPStatus {
 	    installed: boolean;
 	    version: string;
@@ -447,6 +461,9 @@ export namespace model {
 	    password: string;
 	    twoFa: string;
 	    group: string;
+	    lockHash?: string;
+	    lockSalt?: string;
+	    hidden?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Profile(source);
@@ -497,6 +514,9 @@ export namespace model {
 	        this.password = source["password"];
 	        this.twoFa = source["twoFa"];
 	        this.group = source["group"];
+	        this.lockHash = source["lockHash"];
+	        this.lockSalt = source["lockSalt"];
+	        this.hidden = source["hidden"];
 	    }
 	}
 	export class Proxy {
@@ -529,6 +549,61 @@ export namespace model {
 	        this.lastGeo = source["lastGeo"];
 	        this.lastMs = source["lastMs"];
 	        this.lastError = source["lastError"];
+	    }
+	}
+
+}
+
+export namespace xray {
+	
+	export class Fields {
+	    protocol: string;
+	    name: string;
+	    address: string;
+	    port: number;
+	    id: string;
+	    method: string;
+	    flow: string;
+	    encryption: string;
+	    network: string;
+	    host: string;
+	    path: string;
+	    security: string;
+	    sni: string;
+	    fingerprint: string;
+	    alpn: string;
+	    publicKey: string;
+	    shortId: string;
+	    spiderX: string;
+	    mldsa65Verify: string;
+	    extra: Record<string, string>;
+	
+	    static createFrom(source: any = {}) {
+	        return new Fields(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.protocol = source["protocol"];
+	        this.name = source["name"];
+	        this.address = source["address"];
+	        this.port = source["port"];
+	        this.id = source["id"];
+	        this.method = source["method"];
+	        this.flow = source["flow"];
+	        this.encryption = source["encryption"];
+	        this.network = source["network"];
+	        this.host = source["host"];
+	        this.path = source["path"];
+	        this.security = source["security"];
+	        this.sni = source["sni"];
+	        this.fingerprint = source["fingerprint"];
+	        this.alpn = source["alpn"];
+	        this.publicKey = source["publicKey"];
+	        this.shortId = source["shortId"];
+	        this.spiderX = source["spiderX"];
+	        this.mldsa65Verify = source["mldsa65Verify"];
+	        this.extra = source["extra"];
 	    }
 	}
 

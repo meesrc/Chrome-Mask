@@ -26,6 +26,7 @@ import (
 	"github.com/ghostmask/ghostmask/internal/proxypool"
 	"github.com/ghostmask/ghostmask/internal/settings"
 	"github.com/ghostmask/ghostmask/internal/uierr"
+	"github.com/ghostmask/ghostmask/internal/xray"
 	"github.com/google/uuid"
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -113,6 +114,8 @@ func NewApp() *App {
 	// managed fingerprint-chromium install) lives, before anything
 	// tries to resolve a Chrome path.
 	browser.SetDataRoot(dataDir)
+	// The Xray program, for VLESS / VMess / Trojan / Shadowsocks nodes.
+	xray.SetDir(filepath.Join(dataDir, "xray"))
 
 	setPath := filepath.Join(dataDir, "settings.json")
 	set, err := settings.NewStore(setPath)
@@ -271,6 +274,8 @@ func (a *App) CreateFromPreview(p *model.Profile) *model.Profile {
 	if p.ID == "" {
 		p.ID = uuid.NewString()
 	}
+	// A launch password is only ever set through SetProfilePassword.
+	p.LockHash, p.LockSalt = "", ""
 	_ = a.store.Put(p)
 	return p
 }
@@ -278,6 +283,13 @@ func (a *App) CreateFromPreview(p *model.Profile) *model.Profile {
 func (a *App) UpdateProfile(p *model.Profile) error {
 	if err := a.requireUnlocked(); err != nil {
 		return err
+	}
+	// The launch password is not editable through this path: whatever the
+	// caller sent, the stored pair stays. Otherwise saving the edit form with
+	// the two fields blanked would remove the lock without knowing it.
+	p.LockHash, p.LockSalt = "", ""
+	if old, ok := a.store.Get(p.ID); ok {
+		p.LockHash, p.LockSalt = old.LockHash, old.LockSalt
 	}
 	return a.store.Put(p)
 }
@@ -387,6 +399,26 @@ func (a *App) LaunchProfile(id string) error {
 	if !ok {
 		return uierr.New("profileMissing")
 	}
+	if profileLocked(p) {
+		return uierr.New("launchLocked")
+	}
+	return a.launch(p)
+}
+
+// LaunchProfileUnlocked starts a profile that has a launch password.
+func (a *App) LaunchProfileUnlocked(id, password string) error {
+	p, ok := a.store.Get(id)
+	if !ok {
+		return uierr.New("profileMissing")
+	}
+	if !checkProfilePassword(p, password) {
+		return uierr.New("launchWrongPassword")
+	}
+	return a.launch(p)
+}
+
+func (a *App) launch(p *model.Profile) error {
+	id := p.ID
 	if err := browser.Launch(p); err != nil {
 		return err
 	}
@@ -434,6 +466,37 @@ func (a *App) FPBrowserStatus() browser.FPStatus { return browser.GetFPStatus() 
 // failure, cancelling included, the kernel in use stays as it was. Emits
 // "fp:progress" events {phase, done, total}.
 func (a *App) InstallKernel(version string) error {
+	err := a.whileInstalling(func(ctx context.Context, progress browser.Progress) error {
+		return browser.InstallKernel(ctx, version, progress)
+	})
+	if err != nil {
+		log.Printf("kernel %s not installed: %v", version, err)
+		return err
+	}
+	return a.SelectKernel(version)
+}
+
+// InstallKernelFromURL downloads a kernel archive from an address the user
+// typed and unpacks it next to the others. Unlike InstallKernel it does not
+// switch to it: which windows the new kernel cannot open is only known once
+// its version is, so the UI asks first and then selects it like any other.
+func (a *App) InstallKernelFromURL(rawURL, sha256 string) (*browser.DownloadedKernel, error) {
+	var k *browser.DownloadedKernel
+	err := a.whileInstalling(func(ctx context.Context, progress browser.Progress) (err error) {
+		k, err = browser.InstallKernelFromURL(ctx, rawURL, sha256, progress)
+		return err
+	})
+	if err != nil {
+		// Not the address: it may carry a token.
+		log.Printf("kernel from a custom address not installed: %v", err)
+		return nil, err
+	}
+	return k, nil
+}
+
+// whileInstalling runs one kernel download at a time, cancellable through
+// CancelKernelInstall, reporting "fp:progress" events.
+func (a *App) whileInstalling(work func(context.Context, browser.Progress) error) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a.installMu.Lock()
@@ -449,7 +512,7 @@ func (a *App) InstallKernel(version string) error {
 		a.installMu.Unlock()
 	}()
 
-	err := browser.InstallKernel(ctx, version, func(phase string, done, total int64) {
+	return work(ctx, func(phase string, done, total int64) {
 		if a.ctx == nil { // no window to report to, as in tests
 			return
 		}
@@ -459,11 +522,6 @@ func (a *App) InstallKernel(version string) error {
 			"total": total,
 		})
 	})
-	if err != nil {
-		log.Printf("kernel %s not installed: %v", version, err)
-		return err
-	}
-	return a.SelectKernel(version)
 }
 
 // CancelKernelInstall stops the running download, if any.
@@ -531,10 +589,24 @@ func (a *App) TestProxy(proxyURL string) *ProxyTestResult {
 		res.Error = uierr.New("proxyUrl").Error()
 		return res
 	}
-	u, err := url.Parse(proxyURL)
-	if err != nil || u.Host == "" {
-		res.Error = uierr.New("proxyUrl").Error()
-		return res
+	var u *url.URL
+	if xray.IsLink(proxyURL) {
+		// A node is tested the way it is used: through its own Xray process,
+		// which is gone again when the test returns.
+		proc, err := xray.Start(proxyURL)
+		if err != nil {
+			res.Error = err.Error()
+			return res
+		}
+		defer proc.Close()
+		u, _ = url.Parse(proc.Addr())
+	} else {
+		var err error
+		u, err = url.Parse(proxyURL)
+		if err != nil || u.Host == "" {
+			res.Error = uierr.New("proxyUrl").Error()
+			return res
+		}
 	}
 	client := &http.Client{
 		Transport: &http.Transport{Proxy: http.ProxyURL(u)},
@@ -543,6 +615,12 @@ func (a *App) TestProxy(proxyURL string) *ProxyTestResult {
 	t0 := time.Now()
 	r, err := client.Get(ipCheckURL)
 	if err != nil {
+		if xray.IsLink(proxyURL) {
+			// The raw error names only the local listener, which tells the
+			// user nothing about the node.
+			res.Error = uierr.New("xrayNoReply").Error()
+			return res
+		}
 		res.Error = err.Error()
 		return res
 	}
@@ -821,13 +899,31 @@ func (a *App) KernelConflicts(path, version string) []string {
 // The claimed Chrome version follows the kernel, so switching also re-seeds it
 // — otherwise every profile would keep advertising the version of the kernel it
 // was last healed against while a different engine runs.
+//
+// A kernel of the user's own has to live under the data directory: that is
+// where a download puts it, and it is what makes the data folder complete when
+// it is copied to another computer. A path set by an older version stays in
+// force until the user picks something else.
 func (a *App) SetKernelPath(p string) error {
+	if p != "" && !insideDataDir(p) {
+		return uierr.New("kernelOutside")
+	}
 	if err := a.settings.SetKernelPath(p); err != nil {
 		return err
 	}
 	browser.SetKernelPath(p)
 	browser.ResetGPUProbe()
 	return a.syncKernelVersion()
+}
+
+func insideDataDir(p string) bool {
+	root, err1 := filepath.Abs(dataDir)
+	abs, err2 := filepath.Abs(p)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	rel, err := filepath.Rel(root, abs)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // syncKernelVersion makes the generator and every loaded profile claim the
@@ -943,9 +1039,44 @@ func (a *App) GetProxies() []*model.Proxy {
 	return a.proxies.List()
 }
 
+// xrayEntry fills a pool entry from a share link: the link is stored whole as
+// the URL, since it is what the launcher needs and there is nothing shorter
+// that means the same.
+func xrayEntry(p *model.Proxy, link, remark string) error {
+	link = strings.TrimSpace(link)
+	node, err := xray.Parse(link)
+	if err != nil {
+		return err
+	}
+	p.URL = link
+	p.Type = "xray"
+	p.Name = strings.TrimSpace(remark)
+	if p.Name == "" {
+		p.Name = node.Name
+	}
+	if p.Name == "" {
+		p.Name = node.HostPort()
+	}
+	return nil
+}
+
+// XrayFields reads a share link into the values of the manual form.
+func (a *App) XrayFields(link string) (*xray.Fields, error) { return xray.ToFields(link) }
+
+// XrayLink builds the share link for a node typed in by hand. The link is what
+// gets stored; the form is only another way of writing one.
+func (a *App) XrayLink(f xray.Fields) (string, error) { return f.ToLink() }
+
 func (a *App) AddProxy(name, proxyURL, note string) (*model.Proxy, error) {
 	if proxyURL == "" {
 		return nil, uierr.New("proxyUrl")
+	}
+	if xray.IsLink(proxyURL) {
+		p := &model.Proxy{ID: uuid.NewString(), Note: note}
+		if err := xrayEntry(p, proxyURL, name); err != nil {
+			return nil, err
+		}
+		return p, a.proxies.Put(p)
 	}
 	u, err := url.Parse(proxyURL)
 	if err != nil {
@@ -975,6 +1106,14 @@ func (a *App) AddProxy(name, proxyURL, note string) (*model.Proxy, error) {
 func (a *App) AddProxyParts(remark, typ, host, user, pass string) (*model.Proxy, error) {
 	if host == "" {
 		return nil, uierr.New("proxyHost")
+	}
+	// For an Xray node the "host" field carries the share link.
+	if typ == "xray" || xray.IsLink(host) {
+		p := &model.Proxy{ID: uuid.NewString()}
+		if err := xrayEntry(p, host, remark); err != nil {
+			return nil, err
+		}
+		return p, a.proxies.Put(p)
 	}
 	if typ == "" {
 		typ = "http"
@@ -1061,6 +1200,19 @@ func (a *App) UpdateProxyParts(id, remark, typ, host, user, pass string) (*Proxy
 	if host == "" {
 		return nil, uierr.New("proxyHost")
 	}
+	if typ == "xray" || xray.IsLink(host) {
+		// On a copy: a link that does not parse must leave the entry as it was.
+		next := *p
+		if err := xrayEntry(&next, host, remark); err != nil {
+			return nil, err
+		}
+		oldURL := p.URL
+		*p = next
+		if err := a.proxies.Put(p); err != nil {
+			return nil, err
+		}
+		return a.finishProxyEdit(p, oldURL), nil
+	}
 	if typ == "" {
 		typ = "http"
 	}
@@ -1120,6 +1272,7 @@ type BulkImportResult struct {
 //	socks5://host:port@user:pass
 //	http://user:pass@host:port
 //	socks5://host:port
+//	vless://… / vmess://… / trojan://… / ss://…   (a share link, run through Xray)
 //
 // Append `{remark}` to any line to set Name.
 func (a *App) ImportProxiesBulk(text string) BulkImportResult {
@@ -1138,6 +1291,15 @@ func (a *App) ImportProxiesBulk(text string) BulkImportResult {
 				remark = strings.TrimSpace(line[lb+1 : rb])
 				line = strings.TrimSpace(line[:lb])
 			}
+		}
+		if xray.IsLink(line) {
+			p := &model.Proxy{ID: uuid.NewString()}
+			if xrayEntry(p, line, remark) == nil && a.proxies.Put(p) == nil {
+				added++
+			} else {
+				skipped++
+			}
+			continue
 		}
 		rawURL := normalizeProxyLine(line)
 		if rawURL == "" {

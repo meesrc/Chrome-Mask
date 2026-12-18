@@ -17,16 +17,17 @@ import (
 	"github.com/ghostmask/ghostmask/internal/model"
 	"github.com/ghostmask/ghostmask/internal/proxybridge"
 	"github.com/ghostmask/ghostmask/internal/uierr"
+	"github.com/ghostmask/ghostmask/internal/xray"
 )
 
 // session tracks a launched browser process so Stop() can end it and
 // Running() can report status. We hold the *exec.Cmd to access the OS process
-// handle. bridge is the per-profile local proxy, non-nil only when the
-// upstream proxy needed credential forwarding; it must be closed with the
-// process or the listener leaks.
+// handle. bridge is the per-profile local proxy — the credential bridge, or the
+// Xray process of a node — non-nil only when the upstream needs one; it must be
+// closed with the process or the listener (and the Xray process) leaks.
 type session struct {
 	cmd    *exec.Cmd
-	bridge *proxybridge.Bridge
+	bridge proxyFront
 	done   chan struct{} // closed once the process is gone and the entry removed
 }
 
@@ -351,6 +352,11 @@ func Launch(p *model.Profile) error {
 
 	proxyArg, bridge, err := resolveProxy(p)
 	if err != nil {
+		// An error written for the user goes up as it is: a prefix would stop
+		// the UI from recognising and translating it.
+		if strings.HasPrefix(err.Error(), "err.") {
+			return err
+		}
 		return fmt.Errorf("proxy setup: %w", err)
 	}
 
@@ -392,7 +398,7 @@ func Launch(p *model.Profile) error {
 // start runs cmd and tracks it as the profile's browser. The checks repeat the
 // one at the top of Launch because getting here can take seconds: meanwhile the
 // manager may have begun quitting, or a second launch may have got in first.
-func start(id string, cmd *exec.Cmd, bridge *proxybridge.Bridge) error {
+func start(id string, cmd *exec.Cmd, bridge proxyFront) error {
 	mu.Lock()
 	defer mu.Unlock()
 	if closing {
@@ -427,11 +433,23 @@ func start(id string, cmd *exec.Cmd, bridge *proxybridge.Bridge) error {
 // is fronted by a local credential-free bridge and the browser is pointed at
 // that instead. Credential-free upstreams are passed through unchanged, which
 // avoids paying for a bridge we don't need.
-func resolveProxy(p *model.Profile) (string, *proxybridge.Bridge, error) {
+//
+// A VLESS / VMess / Trojan / Shadowsocks share link is a protocol Chromium does
+// not speak at all: an Xray process is started for it and the browser gets that
+// process's local SOCKS5 listener.
+func resolveProxy(p *model.Profile) (string, proxyFront, error) {
 	raw := strings.TrimSpace(p.Proxy)
 	if raw == "" {
 		// Explicitly direct, so an OS-level proxy isn't silently inherited.
 		return "--no-proxy-server", nil, nil
+	}
+	if xray.IsLink(raw) {
+		x, err := xray.Start(raw)
+		if err != nil {
+			return "", nil, err
+		}
+		log.Printf("profile %s: xray on %s", p.ID, x.Addr())
+		return "--proxy-server=" + x.Addr(), x, nil
 	}
 	b, err := proxybridge.Start(raw)
 	switch {
@@ -444,7 +462,11 @@ func resolveProxy(p *model.Profile) (string, *proxybridge.Bridge, error) {
 	return "--proxy-server=" + b.Addr(), b, nil
 }
 
-func closeBridge(b *proxybridge.Bridge) {
+// proxyFront is whatever stands between the browser and its upstream proxy for
+// the life of the window.
+type proxyFront interface{ Close() error }
+
+func closeBridge(b proxyFront) {
 	if b == nil {
 		return
 	}

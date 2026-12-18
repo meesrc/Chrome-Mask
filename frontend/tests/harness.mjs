@@ -57,6 +57,7 @@ class FakeEl {
   removeAttribute(k) { delete this._attrs[k]; }
   hasAttribute(k) { return k in this._attrs; }
   focus() {}
+  insertAdjacentHTML(_pos, html) { this.innerHTML += html; }
   remove() {}
   appendChild(c) { this.children.push(c); return c; }
   insertBefore(n) { this.options.unshift(n); return n; }
@@ -117,6 +118,7 @@ export function loadApp({ apiImpl = {}, elements = {}, lang = 'zh-CN' } = {}) {
   };
 
   const sandbox = {
+    atob: (v) => Buffer.from(v, 'base64').toString('binary'),
     window: windowStub,
     document: documentStub,
     navigator: { language: 'en-US' },
@@ -137,7 +139,8 @@ export function loadApp({ apiImpl = {}, elements = {}, lang = 'zh-CN' } = {}) {
     ' moveProfileIntoGroup,' +
     ' composePxQuickLine, parsePxQuickLine, errText, relativeTime, countryName, geoText, savedGeoText,' +
     ' stop, profileRowHTML, launch, batchLaunch, createAndMaybeLaunch, refreshSettings, onKernelSelect, doFpInstall,' +
-    ' cancelFpInstall, openFpInstall, checkFpStatus, onFpBanner, resolveConfirm, saveKernelPath, COUNTRY_OPTS, I18N: window.I18N, tf };\n';
+    ' filteredProfiles, resolvePassword, proxyDisplayURL, parseProxyURL, proxyLabel, proxyOptionLabel, syncPxType, addProxy, openPxEdit, savePxEdit, downloadKernelUrl, kernelUrlProgress, renderKernelSelect, syncXrayForm, xrayFormValues, xraySetForm, xrayModeChanged,' +
+    ' cancelFpInstall, openFpInstall, checkFpStatus, onFpBanner, resolveConfirm, COUNTRY_OPTS, I18N: window.I18N, tf };\n';
 
   vm.createContext(sandbox);
   // The real table, loaded first exactly as index.html does.

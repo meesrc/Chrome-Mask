@@ -13,7 +13,7 @@ type KernelRelease struct {
 
 // testedKernels is the whole list of kernels users can pick, newest first. The
 // app never asks GitHub what the newest release is: a kernel belongs here only
-// after it passed docs/kernel-release-checklist.md against this code.
+// after it passed the kernel release checklist against this code.
 //
 // Windows x64 only, the one platform the app ships for. The digest and size are
 // in the release's API entry (assets[].digest / .size); check the digest against

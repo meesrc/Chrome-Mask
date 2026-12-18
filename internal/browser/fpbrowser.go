@@ -276,10 +276,30 @@ func KernelChoices() []KernelChoice {
 			Present: findBrowserBinary(path) != "" || isFile(path), Selected: cur == path,
 		})
 	}
-	if cd := customDir(); findBrowserBinary(cd) != "" {
-		own(cd, "custom")
+	shown := map[string]bool{}
+	// Kernels the user put in the data directory by hand: chromium-kernel/, and
+	// any sibling named after it (chromium-kernel-159/), so that two builds can
+	// sit side by side and both be picked from the list.
+	if entries, err := os.ReadDir(dataRoot); err == nil {
+		for _, e := range entries {
+			d := filepath.Join(dataRoot, e.Name())
+			if e.IsDir() && strings.HasPrefix(e.Name(), customDirName) && findBrowserBinary(d) != "" {
+				own(d, "custom")
+				shown[d] = true
+			}
+		}
 	}
-	if cur != "" && (cur != customDir() || findBrowserBinary(customDir()) == "") {
+	// Kernels downloaded from an address the user gave.
+	if entries, err := os.ReadDir(downloadedDir()); err == nil {
+		for _, e := range entries {
+			d := filepath.Join(downloadedDir(), e.Name())
+			if e.IsDir() && e.Name() != stagingDirName && findBrowserBinary(d) != "" {
+				own(d, "custom")
+				shown[d] = true
+			}
+		}
+	}
+	if cur != "" && !shown[cur] {
 		own(cur, "path")
 	}
 	return out

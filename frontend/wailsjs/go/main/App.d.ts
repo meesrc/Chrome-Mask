@@ -4,6 +4,7 @@ import {model} from '../models';
 import {fingerprint} from '../models';
 import {main} from '../models';
 import {browser} from '../models';
+import {xray} from '../models';
 
 export function AddProxy(arg1:string,arg2:string,arg3:string):Promise<model.Proxy>;
 
@@ -51,6 +52,8 @@ export function ImportProxiesBulk(arg1:string):Promise<main.BulkImportResult>;
 
 export function InstallKernel(arg1:string):Promise<void>;
 
+export function InstallKernelFromURL(arg1:string,arg2:string):Promise<browser.DownloadedKernel>;
+
 export function IsLocked():Promise<boolean>;
 
 export function IsRunning(arg1:string):Promise<boolean>;
@@ -60,6 +63,8 @@ export function JSLog(arg1:string):Promise<void>;
 export function KernelConflicts(arg1:string,arg2:string):Promise<Array<string>>;
 
 export function LaunchProfile(arg1:string):Promise<void>;
+
+export function LaunchProfileUnlocked(arg1:string,arg2:string):Promise<void>;
 
 export function LaunchProfiles(arg1:Array<string>):Promise<number>;
 
@@ -81,6 +86,8 @@ export function SetLockWindowSize(arg1:boolean):Promise<void>;
 
 export function SetLogEnabled(arg1:boolean):Promise<void>;
 
+export function SetProfilePassword(arg1:string,arg2:string,arg3:string):Promise<void>;
+
 export function StopProfile(arg1:string):Promise<void>;
 
 export function StopProfiles(arg1:Array<string>):Promise<number>;
@@ -96,3 +103,7 @@ export function UpdateProfile(arg1:model.Profile):Promise<void>;
 export function UpdateProxy(arg1:model.Proxy):Promise<main.ProxyUpdateResult>;
 
 export function UpdateProxyParts(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:string):Promise<main.ProxyUpdateResult>;
+
+export function XrayFields(arg1:string):Promise<xray.Fields>;
+
+export function XrayLink(arg1:xray.Fields):Promise<string>;

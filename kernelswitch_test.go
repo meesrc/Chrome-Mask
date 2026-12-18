@@ -70,7 +70,32 @@ func TestSwitchingKernelWhileLockedDoesNotCrash(t *testing.T) {
 	if err := app.SetAccessPassword("", "pw"); err != nil {
 		t.Fatal(err)
 	}
-	if err := NewApp().SetKernelPath("somewhere"); err != nil {
+	if err := NewApp().SetKernelPath(filepath.Join(dataDir, "somewhere")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKernelPathMustBeInsideTheDataDirectory(t *testing.T) {
+	inTempWorkdir(t)
+	_, prev := fingerprint.KernelVersion()
+	t.Cleanup(func() { fingerprint.SetKernelVersion(prev); browser.SetKernelPath("") })
+	app := NewApp()
+	outside, _ := filepath.Abs("elsewhere")
+	for _, p := range []string{"elsewhere", outside, dataDir, filepath.Join(dataDir, ".."), filepath.Join(dataDir, "..", "elsewhere"), `C:\Program Files\Chromium`} {
+		if err := app.SetKernelPath(p); err == nil || !strings.Contains(err.Error(), "kernelOutside") {
+			t.Errorf("%q: got %v", p, err)
+		}
+	}
+	if browser.KernelPath() != "" {
+		t.Errorf("a refused path was applied: %q", browser.KernelPath())
+	}
+	inside, _ := filepath.Abs(filepath.Join(dataDir, "custom-kernels", "1.2.3.4"))
+	for _, p := range []string{filepath.Join(dataDir, "chromium-kernel"), inside} {
+		if err := app.SetKernelPath(p); err != nil {
+			t.Errorf("%q: %v", p, err)
+		}
+	}
+	if err := app.SetKernelPath(""); err != nil {
 		t.Fatal(err)
 	}
 }

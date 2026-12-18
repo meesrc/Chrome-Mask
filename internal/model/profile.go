@@ -77,4 +77,14 @@ type Profile struct {
 	Password  string `json:"password"`
 	TwoFA     string `json:"twoFa"`
 	Group     string `json:"group"` // folder / grouping name
+
+	// LockHash / LockSalt hold the per-profile launch password (PBKDF2, never
+	// the password itself). Empty hash = no password. They only gate launching
+	// from the app; the profile's data on disk is not encrypted by them. Only
+	// App.SetProfilePassword writes them — UpdateProfile keeps the stored pair.
+	LockHash string `json:"lockHash,omitempty"`
+	LockSalt string `json:"lockSalt,omitempty"`
+	// Hidden keeps the profile out of the management list unless its full
+	// name is typed into the search box. A UI filter, not a security boundary.
+	Hidden bool `json:"hidden,omitempty"`
 }

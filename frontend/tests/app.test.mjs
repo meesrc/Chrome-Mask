@@ -865,3 +865,324 @@ test('a proxy location shows a country name, and old saved names still show', ()
   assert.equal(app.savedGeoText('United States / Denver'), 'United States / Denver');
   assert.equal(app.savedGeoText(undefined), '');
 });
+
+// ---------- launch password and hidden windows ----------
+test('search matches names only, and a hidden window needs its whole name', () => {
+  const app = loadApp();
+  app.state.profiles = [
+    { id: 'a', name: 'Shop A', proxy: 'http://secret-proxy:1', tags: ['vip'] },
+    { id: 'b', name: 'Shop B', hidden: true },
+  ];
+  const ids = (q) => { app.getEl('search').value = q; return app.filteredProfiles().map((p) => p.id).join(','); };
+  assert.equal(ids(''), 'a', 'a hidden window is not listed');
+  assert.equal(ids('shop'), 'a', 'nor does part of its name bring it up');
+  assert.equal(ids(' SHOP b '), 'b', 'its full name does, whatever the case');
+  assert.equal(ids('secret-proxy'), '', 'proxies are no longer searched');
+  assert.equal(ids('vip'), '', 'nor are tags');
+});
+
+test('a window with a launch password asks for it before starting', async () => {
+  const list = [{ id: 'p1', name: 'Locked', lockHash: 'h' }, { id: 'p2', name: 'Open' }];
+  const app = loadApp({ apiImpl: { GetProfiles: () => list } });
+  await tick();
+  app.state.profiles = list;
+
+  let run = app.launch('p1');
+  await tick();
+  app.getEl('askpass_input').value = 'pw';
+  app.resolvePassword(true);
+  await run;
+  assert.deepEqual(app.calls.LaunchProfileUnlocked.pop(), ['p1', 'pw']);
+  assert.ok(!(app.calls.LaunchProfile || []).length, 'the plain launch is not used for it');
+
+  run = app.launch('p1');
+  await tick();
+  app.resolvePassword(false);
+  await run;
+  assert.equal(app.calls.LaunchProfileUnlocked.length, 0, 'cancelling starts nothing');
+
+  await app.launch('p2');
+  assert.deepEqual(app.calls.LaunchProfile.pop(), ['p2'], 'a window without one starts directly');
+});
+
+test('saving an edit changes the launch password only through its own call', async () => {
+  const p = sampleProfile();
+  const app = loadApp({ apiImpl: { GetProfiles: () => [p] } });
+  await tick();
+  app.state.profiles = [p];
+
+  // Untouched fields: no password call at all.
+  app.openEdit('p1');
+  await app.saveEdit();
+  assert.ok(!(app.calls.SetProfilePassword || []).length);
+
+  // Setting one on a window that has none needs no current password.
+  app.openEdit('p1');
+  app.state.editLock.on = true;
+  app.state.editLock.pass = 'new';
+  app.state.editDraft.hidden = true;
+  await app.saveEdit();
+  assert.deepEqual(app.calls.SetProfilePassword.pop(), ['p1', '', 'new']);
+  assert.equal(app.calls.UpdateProfile.pop()[0].hidden, true, 'hidden is saved with the rest');
+
+  // Removing an existing one asks for the current password first.
+  p.lockHash = 'h';
+  app.openEdit('p1');
+  assert.equal(app.state.editLock.on, true, 'the box starts ticked when one is set');
+  app.state.editLock.on = false;
+  const run = app.saveEdit();
+  await tick();
+  app.getEl('askpass_input').value = 'old';
+  app.resolvePassword(true);
+  await run;
+  assert.deepEqual(app.calls.SetProfilePassword.pop(), ['p1', 'old', '']);
+
+  // Ticked with nothing typed on a window that has none: nothing is saved.
+  delete p.lockHash;
+  let n0 = app.calls.UpdateProfile.length;
+  app.openEdit('p1');
+  app.state.editLock.on = true;
+  await app.saveEdit();
+  assert.equal(app.calls.UpdateProfile.length, n0);
+  p.lockHash = 'h';
+
+  // Cancelling that prompt saves nothing.
+  const before = app.calls.UpdateProfile.length;
+  app.openEdit('p1');
+  app.state.editLock.pass = 'x';
+  const run2 = app.saveEdit();
+  await tick();
+  app.resolvePassword(false);
+  await run2;
+  assert.equal(app.calls.UpdateProfile.length, before);
+});
+
+// ---------- Xray nodes ----------
+const NODE_ID = '0b1c2d3e-aaaa-4bbb-8ccc-123456789abc';
+const VLESS = `vless://${NODE_ID}@hk.example.com:443?security=reality&pbk=PUBKEY&sid=ab#%E9%A6%99%E6%B8%AF`;
+const VMESS = 'vmess://' + Buffer.from(JSON.stringify({ add: '9.9.9.9', port: '8443', id: NODE_ID, net: 'ws', ps: '节点' })).toString('base64');
+const SS = 'ss://' + Buffer.from('aes-256-gcm:SsPass99@[2001:db8::1]:8388').toString('base64') + '#x';
+
+test('a node is listed by protocol and server, never by its link', () => {
+  const app = loadApp();
+  assert.equal(app.proxyDisplayURL(VLESS), 'vless://hk.example.com:443');
+  assert.equal(app.proxyDisplayURL(VMESS), 'vmess://9.9.9.9:8443');
+  assert.equal(app.proxyDisplayURL(SS), 'ss://[2001:db8::1]:8388');
+  assert.equal(app.proxyDisplayURL('trojan://TrPass99@jp.example.com:443?sni=a#n'), 'trojan://jp.example.com:443');
+  for (const link of [VLESS, VMESS, SS]) {
+    const shown = app.proxyDisplayURL(link) + app.proxyOptionLabel({ url: link, name: 'r' }) + app.proxyLabel(link);
+    for (const secret of [NODE_ID, 'PUBKEY', 'SsPass99', VMESS.slice(8)]) assert.ok(!shown.includes(secret), `${secret} shown in ${shown}`);
+  }
+  assert.equal(app.proxyOptionLabel({ url: VLESS, name: '香港' }), '香港 - hk.example.com');
+  assert.equal(app.proxyOptionLabel({ url: SS, name: '' }), '[2001:db8::1]');
+  // A link this side cannot read still must not be echoed.
+  assert.equal(app.proxyDisplayURL('vmess://%%%'), 'vmess://…');
+  // Ordinary proxies do not take the node path.
+  assert.equal(app.parseProxyURL('socks5://1.2.3.4:1080').type !== 'xray', true);
+});
+
+test('quick-edit line round-trips a node', () => {
+  const app = loadApp();
+  const f = app.parsePxQuickLine(`${VLESS} {备注}`);
+  assert.deepEqual(f, { remark: '备注', typ: 'xray', host: VLESS, user: '', pass: '' });
+  assert.equal(app.composePxQuickLine(f), `${VLESS} {备注}`);
+  assert.equal(app.parsePxQuickLine(VMESS).typ, 'xray');
+});
+
+test('choosing xray swaps the address fields for the node form', async () => {
+  const app = loadApp();
+  await tick();
+  app.getEl('px_type').value = 'xray';
+  app.syncPxType('px');
+  for (const id of ['px_hostWrap', 'px_userWrap', 'px_passWrap']) assert.equal(app.getEl(id).style.display, 'none', id);
+  assert.equal(app.getEl('px_xray').style.display, '');
+  app.getEl('px_type').value = 'socks5';
+  app.syncPxType('px');
+  assert.equal(app.getEl('px_userWrap').style.display, '');
+  assert.equal(app.getEl('px_xray').style.display, 'none');
+});
+
+test('the node form shows only what the protocol, transport and security use', async () => {
+  const app = loadApp();
+  await tick();
+  const shown = (name) => app.getEl(`px_x${name}Wrap`).style.display !== 'none';
+  const set = (o) => { for (const [k, v] of Object.entries(o)) app.getEl('px_x' + k).value = v; app.syncXrayForm('px'); };
+
+  set({ mode: 'manual', protocol: 'vless', network: 'tcp', security: 'none' });
+  assert.deepEqual(['flow', 'method', 'host', 'path', 'sni', 'pbk'].map(shown), [true, false, false, false, false, false]);
+  assert.equal(app.getEl('px_xidLabel').textContent, 'UUID');
+
+  set({ network: 'ws', security: 'tls' });
+  assert.deepEqual(['host', 'path', 'sni', 'fp', 'alpn', 'pbk'].map(shown), [true, true, true, true, true, false]);
+
+  set({ network: 'grpc', security: 'reality' });
+  assert.deepEqual(['host', 'path', 'alpn', 'pbk', 'sid', 'spx'].map(shown), [false, true, false, true, true, true]);
+  assert.equal(app.getEl('px_xpathLabel').textContent, 'serviceName');
+  assert.deepEqual(['encryption', 'pqv'].map(shown), [true, true], 'VLESS encryption and the REALITY post-quantum key');
+
+  set({ protocol: 'ss' });
+  assert.deepEqual(['method', 'flow', 'network', 'security', 'path', 'sni', 'pbk'].map(shown), [true, false, false, false, false, false, false]);
+  assert.equal(app.getEl('px_xidLabel').textContent, app.I18N.t('proxy.field.pass'));
+  assert.equal(app.getEl('px_xmethod').value, 'aes-256-gcm', 'a cipher is preselected');
+
+  set({ protocol: 'vmess' });
+  assert.equal(app.getEl('px_xmethod').value, 'auto', 'and replaced when the protocol changes');
+
+  set({ mode: 'link' });
+  assert.equal(app.getEl('px_xmanual').style.display, 'none');
+  assert.equal(shown('link'), true);
+});
+
+test('a node filled in by hand is saved as the link the backend builds', async () => {
+  const app = loadApp({ apiImpl: { XrayLink: () => VLESS } });
+  await tick();
+  app.getEl('px_type').value = 'xray';
+  app.getEl('px_name').value = '我的节点';
+  for (const [k, v] of Object.entries({ mode: 'manual', protocol: 'vless', address: ' hk.example.com ', port: '443', id: NODE_ID,
+    network: 'ws', path: '/w', security: 'tls', sni: 's.example.com', encryption: 'mlkem768x25519plus.x', pqv: 'VK' })) app.getEl('px_x' + k).value = v;
+  await app.addProxy();
+  const sent = app.calls.XrayLink.pop()[0];
+  assert.equal(sent.encryption + '|' + sent.mldsa65Verify, 'mlkem768x25519plus.x|VK');
+  assert.equal(sent.address, 'hk.example.com');
+  assert.strictEqual(sent.port, 443, 'the port travels as a number');
+  assert.equal(sent.name, '我的节点');
+  assert.equal(sent.network + sent.path + sent.security + sent.sni, 'ws/wtlss.example.com');
+  assert.deepEqual(app.calls.AddProxyParts.pop().slice(0, 3), ['我的节点', 'xray', VLESS]);
+  assert.equal(app.getEl('px_xaddress').value, '', 'the form is cleared after adding');
+
+  // In link mode the pasted link goes as it is.
+  app.getEl('px_type').value = 'xray';
+  app.getEl('px_xmode').value = 'link';
+  app.getEl('px_xlink').value = ` ${VMESS} `;
+  await app.addProxy();
+  assert.deepEqual(app.calls.AddProxyParts.pop().slice(1, 3), ['xray', VMESS]);
+  assert.equal(app.calls.XrayLink.length, 0);
+
+  // A link pasted into the address field with another type selected is still a node.
+  app.getEl('px_type').value = 'http';
+  app.getEl('px_host').value = VLESS;
+  await app.addProxy();
+  assert.deepEqual(app.calls.AddProxyParts.pop().slice(1, 3), ['xray', VLESS]);
+});
+
+test('editing a node opens it in the form and keeps what the form has no input for', async () => {
+  const fields = { protocol: 'vless', name: '香港', address: 'hk.example.com', port: 443, id: NODE_ID, flow: 'xtls-rprx-vision',
+    network: 'tcp', security: 'reality', sni: 's.example.com', fingerprint: 'qq', publicKey: 'PUBKEY', shortId: 'ab', extra: { pcs: 'abcd' } };
+  const app = loadApp({ apiImpl: { XrayFields: () => fields, XrayLink: () => VLESS, UpdateProxyParts: () => ({}) } });
+  await tick();
+  app.state.proxies = [{ id: 'x1', name: '香港', type: 'xray', url: VLESS }];
+  app.openPxEdit('x1');
+  assert.equal(app.getEl('pxe_xlink').value, VLESS, 'the link is there at once');
+  await tick();
+  assert.equal(app.getEl('pxe_xmode').value, 'manual');
+  assert.equal(app.getEl('pxe_xaddress').value, 'hk.example.com');
+  assert.equal(app.getEl('pxe_xport').value, '443');
+  assert.equal(app.getEl('pxe_xpbk').value, 'PUBKEY');
+  assert.equal(app.getEl('pxe_xfp').value, 'qq', 'a value the list does not offer is kept');
+  assert.equal(app.getEl('pxe_xray').style.display, '');
+
+  app.getEl('pxe_xaddress').value = 'jp.example.com';
+  await app.savePxEdit();
+  const sent = app.calls.XrayLink.pop()[0];
+  assert.equal(sent.address, 'jp.example.com');
+  assert.deepEqual(sent.extra, { pcs: 'abcd' }, 'parameters without an input ride along');
+  assert.deepEqual(app.calls.UpdateProxyParts.pop().slice(0, 4), ['x1', '香港', 'xray', VLESS]);
+});
+
+test('a link the backend cannot read stays editable as a link', async () => {
+  const app = loadApp({ apiImpl: { XrayFields: () => { throw new Error('err.xrayLink'); }, UpdateProxyParts: () => ({}) } });
+  await tick();
+  app.state.proxies = [{ id: 'x1', name: 'n', type: 'xray', url: VMESS }];
+  app.openPxEdit('x1');
+  await tick();
+  assert.equal(app.getEl('pxe_xmode').value, 'link');
+  await app.savePxEdit();
+  assert.equal(app.calls.UpdateProxyParts.pop()[3], VMESS);
+
+  // Switching to the form with such a link is refused, not silently emptied.
+  app.getEl('pxe_xmode').value = 'manual';
+  await app.xrayModeChanged('pxe');
+  assert.equal(app.getEl('pxe_xmode').value, 'link');
+  assert.equal(app.getEl('pxe_xlink').value, VMESS);
+});
+
+// ---------- a kernel from a download address ----------
+test('adding a custom kernel asks for a download address and nothing else', async () => {
+  const { app } = kernelApp();
+  await tick();
+  app.renderKernelSelect();
+  assert.ok(app.getEl('set_kernel').innerHTML.includes(app.I18N.t('kern.customOpt')));
+  assert.equal(app.getEl('set_kernelCustomWrap').style.display, 'none');
+  app.getEl('set_kernel').value = '__custom__';
+  app.onKernelSelect();
+  assert.equal(app.getEl('set_kernelCustomWrap').style.display, '');
+  // Typing a path is gone: a kernel only comes in through the data directory.
+  const html = readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8');
+  assert.ok(!/set_kernelPath|set_kernelSource/.test(html));
+  assert.ok(html.includes('id="set_kernelUrl"'));
+});
+
+test('a downloaded kernel is selected through the usual switch', async () => {
+  let finish;
+  const { app } = kernelApp({
+    InstallKernelFromURL: () => new Promise((r) => { finish = r; }),
+    SetKernelPath: () => {},
+  });
+  await tick();
+  app.getEl('set_kernelUrl').value = '  https://dl.example.com/k.zip  ';
+  app.getEl('set_kernelSha').value = ' ABC ';
+  const run = app.downloadKernelUrl();
+  await tick();
+  assert.deepEqual(app.calls.InstallKernelFromURL[0], ['https://dl.example.com/k.zip', 'ABC']);
+  assert.equal(app.getEl('set_kernelUrlGo').style.display, 'none', 'download gives way to cancel');
+  assert.equal(app.getEl('set_kernelUrlCancel').style.display, '');
+  assert.equal(app.getEl('set_kernelUrl').disabled, true);
+
+  // A second click while it runs starts nothing.
+  await app.downloadKernelUrl();
+  assert.equal(app.calls.InstallKernelFromURL.length, 1);
+
+  app.kernelUrlProgress('download', 50e6, 200e6);
+  assert.match(app.getEl('set_kernelOut').textContent, /50 \/ 200 MB.*25%/);
+  assert.equal(app.getEl('set_kernelBarFill').style.width, '25%');
+  app.kernelUrlProgress('download', 30e6, 0);
+  assert.match(app.getEl('set_kernelOut').textContent, /30 MB/, 'a server that states no size');
+  // The page being redrawn must not hide the running download.
+  app.renderKernelSelect();
+  assert.equal(app.getEl('set_kernelCustomWrap').style.display, '');
+
+  finish({ path: 'data\\custom-kernels\\160.0.0.1', version: '160.0.0.1' });
+  await run;
+  assert.deepEqual(app.calls.KernelConflicts.pop(), ['data\\custom-kernels\\160.0.0.1', '160.0.0.1'], 'conflicts are checked first');
+  assert.deepEqual(app.calls.SetKernelPath.pop(), ['data\\custom-kernels\\160.0.0.1']);
+  assert.equal(app.getEl('set_kernelUrl').value, '');
+  assert.equal(app.getEl('set_kernelUrl').disabled, false);
+  assert.equal(app.getEl('set_kernelUrlGo').style.display, '');
+});
+
+test('a failed or cancelled kernel download says so and selects nothing', async () => {
+  let fail;
+  const { app } = kernelApp({ InstallKernelFromURL: () => new Promise((_, r) => { fail = r; }), SetKernelPath: () => {} });
+  await tick();
+
+  await app.downloadKernelUrl();
+  assert.equal(app.getEl('set_kernelOut').textContent, app.I18N.t('err.kernelUrl'), 'an empty address is refused here');
+  assert.ok(!(app.calls.InstallKernelFromURL || []).length);
+
+  app.getEl('set_kernelUrl').value = 'https://dl.example.com/k.zip';
+  let run = app.downloadKernelUrl();
+  await tick();
+  fail(new Error('err.kernelNoExe'));
+  await run;
+  assert.equal(app.getEl('set_kernelOut').textContent, app.I18N.t('err.kernelNoExe'));
+  assert.equal(app.getEl('set_kernelOut').className, 'hint err');
+  assert.equal(app.getEl('set_kernelUrl').value, 'https://dl.example.com/k.zip', 'the address stays for another try');
+  assert.equal(app.getEl('set_kernelUrl').disabled, false);
+
+  run = app.downloadKernelUrl();
+  await tick();
+  fail(new Error('err.kernelCancelled'));
+  await run;
+  assert.equal(app.getEl('set_kernelOut').className, 'hint', 'cancelling is not an error');
+  assert.ok(!(app.calls.SetKernelPath || []).length);
+});

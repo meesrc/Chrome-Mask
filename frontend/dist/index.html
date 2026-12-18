@@ -257,15 +257,65 @@
       <div class="form-grid">
         <div class="full"><label data-i18n="proxy.field.remark"></label><input id="px_name" data-i18n="ph.proxyName" data-i18n-attr="placeholder" /></div>
         <div><label data-i18n="proxy.field.type"></label>
-          <select id="px_type">
+          <select id="px_type" onchange="syncPxType('px')">
             <option>http</option>
             <option>https</option>
             <option>socks5</option>
+            <option>xray</option>
           </select>
         </div>
-        <div><label data-i18n="proxy.field.host"></label><input id="px_host" placeholder="127.0.0.1:1080" /></div>
-        <div><label data-i18n="proxy.field.user"></label><input id="px_user" autocomplete="off" /></div>
-        <div><label data-i18n="proxy.field.pass"></label><input id="px_pass" type="password" autocomplete="new-password" /></div>
+        <!-- For xray these three give way to the node form below. -->
+        <div id="px_hostWrap"><label id="px_hostLabel" data-i18n="proxy.field.host"></label><input id="px_host" placeholder="127.0.0.1:1080" spellcheck="false" /></div>
+        <div id="px_userWrap"><label data-i18n="proxy.field.user"></label><input id="px_user" autocomplete="off" /></div>
+        <div id="px_passWrap"><label data-i18n="proxy.field.pass"></label><input id="px_pass" type="password" autocomplete="new-password" /></div>
+        <!-- Xray node: typed in by hand, or pasted as a share link. Either way
+             what is saved is the link. -->
+        <div class="full" id="px_xray" style="display:none">
+          <div class="form-grid">
+            <div class="full"><label data-i18n="xr.mode"></label>
+              <select id="px_xmode" onchange="xrayModeChanged('px')">
+                <option value="manual" data-i18n="xr.mode.manual"></option>
+                <option value="link" data-i18n="proxy.field.link"></option>
+              </select>
+            </div>
+            <div class="full" id="px_xlinkWrap" style="display:none"><label data-i18n="proxy.field.link"></label>
+              <input id="px_xlink" spellcheck="false" autocomplete="off" placeholder="vless://…  vmess://…  trojan://…  ss://…" /></div>
+          </div>
+          <div class="form-grid" id="px_xmanual" style="margin-top:12px">
+            <div><label data-i18n="xr.protocol"></label>
+              <select id="px_xprotocol" onchange="syncXrayForm('px')">
+                <option value="vless">VLESS</option><option value="vmess">VMess</option>
+                <option value="trojan">Trojan</option><option value="ss">Shadowsocks</option>
+              </select></div>
+            <div><label data-i18n="xr.address"></label><input id="px_xaddress" spellcheck="false" placeholder="example.com" /></div>
+            <div><label data-i18n="xr.port"></label><input id="px_xport" inputmode="numeric" placeholder="443" /></div>
+            <div><label id="px_xidLabel">UUID</label><input id="px_xid" spellcheck="false" autocomplete="off" /></div>
+            <div id="px_xmethodWrap"><label data-i18n="xr.method"></label><select id="px_xmethod"></select></div>
+            <div id="px_xflowWrap"><label>Flow</label>
+              <select id="px_xflow"><option value="">—</option><option>xtls-rprx-vision</option></select></div>
+            <div id="px_xencryptionWrap"><label>Encryption</label><input id="px_xencryption" spellcheck="false" autocomplete="off" placeholder="none" /></div>
+            <div id="px_xnetworkWrap"><label data-i18n="xr.network"></label>
+              <select id="px_xnetwork" onchange="syncXrayForm('px')">
+                <option value="tcp">TCP</option><option value="ws">WebSocket</option><option value="grpc">gRPC</option>
+                <option value="httpupgrade">HTTPUpgrade</option><option value="xhttp">XHTTP</option>
+              </select></div>
+            <div id="px_xsecurityWrap"><label data-i18n="xr.security"></label>
+              <select id="px_xsecurity" onchange="syncXrayForm('px')">
+                <option value="none">none</option><option value="tls">TLS</option><option value="reality">REALITY</option>
+              </select></div>
+            <div id="px_xhostWrap"><label>Host</label><input id="px_xhost" spellcheck="false" /></div>
+            <div id="px_xpathWrap"><label id="px_xpathLabel">Path</label><input id="px_xpath" spellcheck="false" /></div>
+            <div id="px_xsniWrap"><label>SNI</label><input id="px_xsni" spellcheck="false" /></div>
+            <div id="px_xfpWrap"><label>Fingerprint</label>
+              <select id="px_xfp"><option value="">—</option><option>chrome</option><option>firefox</option><option>safari</option>
+                <option>ios</option><option>android</option><option>edge</option><option>random</option><option>randomized</option></select></div>
+            <div id="px_xalpnWrap"><label>ALPN</label><input id="px_xalpn" spellcheck="false" placeholder="h2,http/1.1" /></div>
+            <div id="px_xpbkWrap"><label>Public Key</label><input id="px_xpbk" spellcheck="false" autocomplete="off" /></div>
+            <div id="px_xsidWrap"><label>Short ID</label><input id="px_xsid" spellcheck="false" /></div>
+            <div id="px_xspxWrap"><label>SpiderX</label><input id="px_xspx" spellcheck="false" /></div>
+            <div id="px_xpqvWrap"><label>ML-DSA-65 Verify</label><input id="px_xpqv" spellcheck="false" autocomplete="off" /></div>
+          </div>
+        </div>
       </div>
       <div class="form-actions">
         <button class="primary" onclick="addProxy()" data-i18n="btn.add"></button>
@@ -354,12 +404,23 @@
             <select id="set_kernel" onchange="onKernelSelect()"></select>
             <div id="set_kernelOut" class="hint"></div>
           </div>
+          <!-- A kernel of the user's own, downloaded from an address into the
+               data directory. Once there it is one more entry in the list above. -->
           <div class="full" id="set_kernelCustomWrap" style="display:none">
-            <label data-i18n="settings.kernel.pathLabel"></label>
-            <div style="display:flex;gap:8px">
-              <input id="set_kernelPath" spellcheck="false" style="flex:1;min-width:0"
-                     data-i18n="kern.pathPh" data-i18n-attr="placeholder" />
-              <button class="secondary" onclick="saveKernelPath()" data-i18n="btn.save"></button>
+            <div class="form-grid">
+              <div class="full" id="set_kernelUrlRow">
+                <label data-i18n="kern.srcUrl"></label>
+                <div style="display:flex;gap:8px">
+                  <input id="set_kernelUrl" spellcheck="false" autocomplete="off" style="flex:1;min-width:0"
+                         placeholder="https://example.com/chromium_windows_x64.zip" />
+                  <button class="secondary" id="set_kernelUrlGo" onclick="downloadKernelUrl()" data-i18n="btn.download"></button>
+                  <button class="ghost" id="set_kernelUrlCancel" onclick="cancelKernelUrl()" style="display:none" data-i18n="btn.cancel"></button>
+                </div>
+                <input id="set_kernelSha" spellcheck="false" autocomplete="off" style="margin-top:8px"
+                       data-i18n="kern.shaPh" data-i18n-attr="placeholder" />
+                <div class="fp-progress-bar" id="set_kernelBar" style="display:none;margin-top:10px"><div id="set_kernelBarFill"></div></div>
+                <div class="field-hint" style="margin-top:8px" data-i18n="kern.urlHint"></div>
+              </div>
             </div>
           </div>
           <div class="full">
@@ -423,11 +484,59 @@
     <div class="form-grid" id="pxe_fields">
       <div class="full"><label data-i18n="proxy.field.remark"></label><input id="pxe_name" /></div>
       <div><label data-i18n="proxy.field.type"></label>
-        <select id="pxe_type"><option>http</option><option>https</option><option>socks5</option></select>
+        <select id="pxe_type" onchange="syncPxType('pxe')"><option>http</option><option>https</option><option>socks5</option><option>xray</option></select>
       </div>
-      <div><label data-i18n="proxy.field.host"></label><input id="pxe_host" placeholder="127.0.0.1:1080" /></div>
-      <div><label data-i18n="px.user"></label><input id="pxe_user" autocomplete="off" /></div>
-      <div><label data-i18n="px.pass"></label><input id="pxe_pass" type="password" autocomplete="new-password" /></div>
+      <div id="pxe_hostWrap"><label id="pxe_hostLabel" data-i18n="proxy.field.host"></label><input id="pxe_host" placeholder="127.0.0.1:1080" spellcheck="false" /></div>
+      <div id="pxe_userWrap"><label data-i18n="px.user"></label><input id="pxe_user" autocomplete="off" /></div>
+      <div id="pxe_passWrap"><label data-i18n="px.pass"></label><input id="pxe_pass" type="password" autocomplete="new-password" /></div>
+        <!-- Xray node: typed in by hand, or pasted as a share link. Either way
+             what is saved is the link. -->
+        <div class="full" id="pxe_xray" style="display:none">
+          <div class="form-grid">
+            <div class="full"><label data-i18n="xr.mode"></label>
+              <select id="pxe_xmode" onchange="xrayModeChanged('pxe')">
+                <option value="manual" data-i18n="xr.mode.manual"></option>
+                <option value="link" data-i18n="proxy.field.link"></option>
+              </select>
+            </div>
+            <div class="full" id="pxe_xlinkWrap" style="display:none"><label data-i18n="proxy.field.link"></label>
+              <input id="pxe_xlink" spellcheck="false" autocomplete="off" placeholder="vless://…  vmess://…  trojan://…  ss://…" /></div>
+          </div>
+          <div class="form-grid" id="pxe_xmanual" style="margin-top:12px">
+            <div><label data-i18n="xr.protocol"></label>
+              <select id="pxe_xprotocol" onchange="syncXrayForm('pxe')">
+                <option value="vless">VLESS</option><option value="vmess">VMess</option>
+                <option value="trojan">Trojan</option><option value="ss">Shadowsocks</option>
+              </select></div>
+            <div><label data-i18n="xr.address"></label><input id="pxe_xaddress" spellcheck="false" placeholder="example.com" /></div>
+            <div><label data-i18n="xr.port"></label><input id="pxe_xport" inputmode="numeric" placeholder="443" /></div>
+            <div><label id="pxe_xidLabel">UUID</label><input id="pxe_xid" spellcheck="false" autocomplete="off" /></div>
+            <div id="pxe_xmethodWrap"><label data-i18n="xr.method"></label><select id="pxe_xmethod"></select></div>
+            <div id="pxe_xflowWrap"><label>Flow</label>
+              <select id="pxe_xflow"><option value="">—</option><option>xtls-rprx-vision</option></select></div>
+            <div id="pxe_xencryptionWrap"><label>Encryption</label><input id="pxe_xencryption" spellcheck="false" autocomplete="off" placeholder="none" /></div>
+            <div id="pxe_xnetworkWrap"><label data-i18n="xr.network"></label>
+              <select id="pxe_xnetwork" onchange="syncXrayForm('pxe')">
+                <option value="tcp">TCP</option><option value="ws">WebSocket</option><option value="grpc">gRPC</option>
+                <option value="httpupgrade">HTTPUpgrade</option><option value="xhttp">XHTTP</option>
+              </select></div>
+            <div id="pxe_xsecurityWrap"><label data-i18n="xr.security"></label>
+              <select id="pxe_xsecurity" onchange="syncXrayForm('pxe')">
+                <option value="none">none</option><option value="tls">TLS</option><option value="reality">REALITY</option>
+              </select></div>
+            <div id="pxe_xhostWrap"><label>Host</label><input id="pxe_xhost" spellcheck="false" /></div>
+            <div id="pxe_xpathWrap"><label id="pxe_xpathLabel">Path</label><input id="pxe_xpath" spellcheck="false" /></div>
+            <div id="pxe_xsniWrap"><label>SNI</label><input id="pxe_xsni" spellcheck="false" /></div>
+            <div id="pxe_xfpWrap"><label>Fingerprint</label>
+              <select id="pxe_xfp"><option value="">—</option><option>chrome</option><option>firefox</option><option>safari</option>
+                <option>ios</option><option>android</option><option>edge</option><option>random</option><option>randomized</option></select></div>
+            <div id="pxe_xalpnWrap"><label>ALPN</label><input id="pxe_xalpn" spellcheck="false" placeholder="h2,http/1.1" /></div>
+            <div id="pxe_xpbkWrap"><label>Public Key</label><input id="pxe_xpbk" spellcheck="false" autocomplete="off" /></div>
+            <div id="pxe_xsidWrap"><label>Short ID</label><input id="pxe_xsid" spellcheck="false" /></div>
+            <div id="pxe_xspxWrap"><label>SpiderX</label><input id="pxe_xspx" spellcheck="false" /></div>
+            <div id="pxe_xpqvWrap"><label>ML-DSA-65 Verify</label><input id="pxe_xpqv" spellcheck="false" autocomplete="off" /></div>
+          </div>
+        </div>
     </div>
     <!-- Quick edit: one line in the bulk-import format, swapped in for the
          field grid when the checkbox below is ticked. -->
@@ -464,7 +573,12 @@
           </div>
 <pre id="bulkSample">1.2.3.4:1080@user:pass {US}
 1.2.3.4:8080 {JP}
-socks5://1.2.3.4:1080@user:pass</pre>
+socks5://1.2.3.4:1080@user:pass
+vless://uuid@example.com:443?security=tls&amp;type=ws&amp;path=%2Fws#HK
+trojan://password@example.com:443 {JP-2}</pre>
+          <!-- Not in the sample itself: the button copies the sample into the box,
+               and a line that is not a real link would be skipped on import. -->
+          <div class="field-hint" style="margin-top:6px">Xray: vless:// · vmess:// · trojan:// · ss://</div>
         </div>
       </div>
     </div>
@@ -549,6 +663,20 @@ socks5://1.2.3.4:1080@user:pass</pre>
     <div class="modal-actions">
       <button class="ghost" onclick="resolveConfirm(false)" data-i18n="btn.cancel"></button>
       <button class="danger" id="confirm_ok" onclick="resolveConfirm(true)"></button>
+    </div>
+  </div>
+</div>
+
+<!-- Password prompt: launching a window that has a launch password, and
+     confirming the current one before it is changed. -->
+<div id="askPassBackdrop" class="modal-backdrop" onclick="onBackdropClick(event, () => resolvePassword(false))">
+  <div class="modal small">
+    <h2 id="askpass_title"></h2>
+    <p class="fp-modal-desc" id="askpass_msg"></p>
+    <input type="password" id="askpass_input" autocomplete="off" onkeydown="askPassKey(event)" style="margin-top:10px" />
+    <div class="modal-actions">
+      <button class="ghost" onclick="resolvePassword(false)" data-i18n="btn.cancel"></button>
+      <button class="primary" onclick="resolvePassword(true)" data-i18n="btn.ok"></button>
     </div>
   </div>
 </div>

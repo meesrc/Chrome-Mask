@@ -6,6 +6,11 @@ const api = {
   del:          (id) => window.go.main.App.DeleteProfile(id),
   delMany:      (ids) => window.go.main.App.DeleteProfiles(ids),
   launch:       (id) => window.go.main.App.LaunchProfile(id),
+  launchLocked: (id, pw) => window.go.main.App.LaunchProfileUnlocked(id, pw),
+  installKernelUrl: (url, sha) => window.go.main.App.InstallKernelFromURL(url, sha),
+  xrayFields:   (link) => window.go.main.App.XrayFields(link),
+  xrayLink:     (f) => window.go.main.App.XrayLink(f),
+  setProfilePassword: (id, current, next) => window.go.main.App.SetProfilePassword(id, current, next),
   stop:         (id) => window.go.main.App.StopProfile(id),
   launchMany:   (ids) => window.go.main.App.LaunchProfiles(ids),
   stopMany:     (ids) => window.go.main.App.StopProfiles(ids),
@@ -55,9 +60,12 @@ const api = {
 // so callers know not to announce a launch.
 const _rawLaunch     = api.launch;
 const _rawLaunchMany = api.launchMany;
-api.launch = async (id) => {
+// A window with a launch password goes through launchLocked; the backend
+// refuses the plain call for it.
+api.launch = async (id, password) => {
   if (!(await ensureFPInstalled())) return false;
-  await _rawLaunch(id);
+  if (password != null) await api.launchLocked(id, password);
+  else await _rawLaunch(id);
   return true;
 };
 api.launchMany = async (ids) => {
@@ -76,6 +84,7 @@ let state = {
   cloneTargetId: null,
   page: "manage",
   preview: null,
+  editLock: null,    // launch-password inputs of the edit modal: { on, pass }
   editDraft: null,   // working copy while the edit modal is open
   collapsedGroups: new Set(),
   seenGroups: new Set(),    // groups already observed — new ones auto-collapse
@@ -163,12 +172,20 @@ async function refresh() {
   }
 }
 
+function searchQuery() {
+  const el = document.getElementById("search");
+  return ((el && el.value) || "").trim().toLowerCase();
+}
+
+// The search box matches names only. A hidden window is listed only when its
+// whole name is typed: matching on a fragment would bring every hidden window
+// up after one letter.
 function filteredProfiles() {
-  const q = (document.getElementById("search").value || "").trim().toLowerCase();
-  if (!q) return state.profiles;
+  const q = searchQuery();
   return state.profiles.filter(p => {
-    const hay = [p.name, p.proxy, p.userAgent, p.timezone, (p.tags || []).join(","), p.notes].join(" ").toLowerCase();
-    return hay.includes(q);
+    const name = String(p.name || "").trim().toLowerCase();
+    if (p.hidden) return q !== "" && name === q;
+    return !q || name.includes(q);
   });
 }
 
@@ -185,7 +202,9 @@ function render() {
   const tbody = document.getElementById("tbody");
 
   if (list.length === 0) {
-    const msg = state.profiles.length === 0 ? t("empty.profiles") : t("empty.matches");
+    // Hidden windows do not count: "no matches" with an empty search box would
+    // say that something is there.
+    const msg = searchQuery() === "" ? t("empty.profiles") : t("empty.matches");
     tbody.innerHTML = `<tr><td colspan="7" class="empty">${escapeHtml(msg)}</td></tr>`;
     updateSelectAllBox(list); return;
   }
@@ -236,7 +255,7 @@ function profileRowHTML(p) {
   return `<tr class="${sel ? "selected" : ""}" data-id="${p.id}" draggable="true">
     <td><input type="checkbox" ${sel ? "checked" : ""} data-id="${p.id}" class="row-check" /></td>
     <td style="max-width:240px">
-      <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(p.name)}"><strong>${escapeHtml(p.name)}</strong></div>
+      <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(p.name)}"><strong>${escapeHtml(p.name)}</strong>${p.lockHash ? ` <span class="row-lock" title="${escapeHtml(t("f.lockPass"))}">${ICON.lock}</span>` : ""}</div>
       ${(p.tags && p.tags.length) ? `<div style="margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${p.tags.map(t => `<span class="tag dim">${escapeHtml(t)}</span>`).join("")}</div>` : ""}
     </td>
     <td style="white-space:nowrap"><span class="status-dot ${isRun ? "on" : "off"}"></span>${t(ending ? "status.stopping" : isRun ? "status.running" : "status.stopped")}</td>
@@ -516,7 +535,8 @@ function toggleGroup(name) {
 }
 
 function updateNavBadges() {
-  const total = state.profiles.length;
+  // Hidden windows stay out of the total, which would otherwise give them away.
+  const total = state.profiles.filter(p => !p.hidden).length;
   const running = Object.values(state.running).filter(Boolean).length;
   document.getElementById("miniRunning").textContent = running;
   document.getElementById("miniTotal").textContent = total;
@@ -709,9 +729,47 @@ function resolveConfirm(answer) {
   if (r) r(answer);
 }
 
+// ---------- Password prompt ----------
+// Resolves to the typed text, or null when cancelled.
+let passwordResolver = null;
+
+function askWindowPassword({ title, message }) {
+  const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  set("askpass_title", title);
+  set("askpass_msg", message);
+  const input = document.getElementById("askpass_input");
+  if (input) input.value = "";
+  const box = document.getElementById("askPassBackdrop");
+  if (box) box.classList.add("open");
+  if (input && input.focus) setTimeout(() => input.focus(), 0);
+  return new Promise(resolve => { passwordResolver = resolve; });
+}
+
+function resolvePassword(ok) {
+  const box = document.getElementById("askPassBackdrop");
+  if (box) box.classList.remove("open");
+  const input = document.getElementById("askpass_input");
+  const value = ok && input ? input.value : null;
+  if (input) input.value = "";
+  const r = passwordResolver;
+  passwordResolver = null;
+  if (r) r(value);
+}
+
+function askPassKey(e) {
+  if (e.key === "Enter") resolvePassword(true);
+  else if (e.key === "Escape") resolvePassword(false);
+}
+
 // ---------- Profile actions ----------
 async function launch(id) {
-  try { if (await api.launch(id)) toast(t("ui.launched")); await refresh(); }
+  const p = state.profiles.find(x => x.id === id);
+  let password = null;
+  if (p && p.lockHash) {
+    password = await askWindowPassword({ title: t("lock.ask.title"), message: tf("lock.ask.msg", p.name) });
+    if (password === null) return;
+  }
+  try { if (await api.launch(id, password)) toast(t("ui.launched")); await refresh(); }
   catch (e) { toastFail("btn.launch", e); }
 }
 // A browser gets a few seconds to save its data before it is gone, so the rows
@@ -743,7 +801,20 @@ async function del(id) {
   } catch (e) { toastFail("btn.delete", e); }
 }
 
-async function batchLaunch() { const ids = [...state.selected]; const n = await api.launchMany(ids); if (n !== null) toast(tf("ui.launchedN", n, ids.length)); await refresh(); }
+// Windows with a launch password are left out of a batch: each needs its own
+// password, and asking for several in a row is easy to get wrong.
+async function batchLaunch() {
+  const all = [...state.selected];
+  const locked = all.filter(id => { const p = state.profiles.find(x => x.id === id); return p && p.lockHash; });
+  const ids = all.filter(id => !locked.includes(id));
+  const n = ids.length ? await api.launchMany(ids) : 0;
+  if (n !== null) {
+    let msg = tf("ui.launchedN", n, ids.length);
+    if (locked.length) msg += " · " + tf("ui.lockedSkipped", locked.length);
+    toast(msg);
+  }
+  await refresh();
+}
 async function batchStop()   { const ids = [...state.selected]; const n = await whileStopping(ids, () => api.stopMany(ids)); toast(tf("ui.stoppedN", n, ids.length)); }
 async function batchDelete() {
   const ids = [...state.selected];
@@ -761,7 +832,7 @@ async function batchDelete() {
 // ---------- Fingerprint editor (schema-driven, shared) --------------------
 // FP_GROUPS is the single schema for fingerprint fields. It drives BOTH the
 // create page's 指纹设置 tab and the edit modal — adding a field here is the
-// only frontend change needed (see CLAUDE.md for the full path).
+// only frontend change needed.
 const LANG_OPTS = ["en-US","en-GB","zh-CN","zh-TW","ja-JP","ko-KR","de-DE","fr-FR","es-ES","pt-BR","ru-RU","it-IT","nl-NL","pl-PL","tr-TR","ar-SA","th-TH","vi-VN"];
 const TZ_OPTS = ["UTC","America/New_York","America/Chicago","America/Denver","America/Los_Angeles","America/Toronto","America/Sao_Paulo","Europe/London","Europe/Paris","Europe/Berlin","Europe/Moscow","Africa/Cairo","Asia/Dubai","Asia/Kolkata","Asia/Bangkok","Asia/Shanghai","Asia/Hong_Kong","Asia/Singapore","Asia/Tokyo","Asia/Seoul","Australia/Sydney"];
 const RES_PRESETS = [[1920,1080],[2560,1440],[3840,2160],[1536,864],[1366,768],[1440,900],[1680,1050],[1280,720]];
@@ -870,7 +941,7 @@ const FP_GROUPS = [
 // No 诊断 group any more: spoofingOff had a free-text box here that should be
 // empty in every normal profile. The field itself still exists and is still
 // emitted as --disable-spoofing — it is now edited in profiles.json when
-// actually diagnosing a broken site. See CLAUDE.md.
+// actually diagnosing a broken site.
 
 // Country -> BCP-47 tag. Every tag here has a timezone in the Go side's
 // langToTZ map, so picking a country can fill language, languages and timezone
@@ -923,7 +994,47 @@ const fpModalCtx = {
   get deviceId() { return this._deviceId; },
   set deviceId(v) { this._deviceId = v; },
   onChange: () => {},
+  extraHTML: () => accessBlockHTML(),
+  attachExtra: () => attachAccessBlock(),
 };
+
+// Launch password and "hidden", shown under the fingerprint groups of the edit
+// modal only. The form is redrawn by cascades, so what is typed lives in
+// state.editLock / state.editDraft and the inputs are filled from there.
+function accessBlockHTML() {
+  const d = state.editDraft;
+  if (!d) return "";
+  const has = !!d.lockHash;
+  const lock = state.editLock || { on: has, pass: "" };
+  return `<div class="fp-group"><h4 class="fp-group-title">${escapeHtml(t("grp.access"))}</h4>
+    <div class="form-grid">
+      <div class="check-row"><label class="check-label">
+        <input type="checkbox" id="fpm_lockOn" ${lock.on ? "checked" : ""} />
+        <span>${escapeHtml(t("f.lockPass"))}</span></label>
+        <div class="field-hint">${escapeHtml(t("h.lockPass"))}</div></div>
+      <div class="check-row"><label class="check-label">
+        <input type="checkbox" id="fpm_hidden" ${d.hidden ? "checked" : ""} />
+        <span>${escapeHtml(t("f.hidden"))}</span></label>
+        <div class="field-hint">${escapeHtml(t("h.hidden"))}</div></div>
+      <div id="fpm_lockPassRow" ${lock.on ? "" : 'style="display:none"'}>
+        <input type="password" id="fpm_lockPass" autocomplete="new-password" value="${escapeHtml(lock.pass)}"
+               placeholder="${escapeHtml(t(has ? "ph.lockPass.set" : "ph.lockPass.unset"))}" /></div>
+    </div></div>`;
+}
+
+function attachAccessBlock() {
+  const pass = document.getElementById("fpm_lockPass");
+  if (pass) pass.oninput = () => { if (state.editLock) state.editLock.pass = pass.value; };
+  const on = document.getElementById("fpm_lockOn");
+  if (on) on.onchange = () => {
+    if (state.editLock) state.editLock.on = on.checked;
+    const row = document.getElementById("fpm_lockPassRow");
+    if (row) row.style.display = on.checked ? "" : "none";
+    if (on.checked && pass && pass.focus) pass.focus();
+  };
+  const hidden = document.getElementById("fpm_hidden");
+  if (hidden) hidden.onchange = () => { if (state.editDraft) state.editDraft.hidden = hidden.checked; };
+}
 
 function deviceOptionsHTML(ctx) {
   const fam = UACH_TO_FAM[ctx.target && ctx.target.uachPlatform] || "";
@@ -965,8 +1076,9 @@ function renderFpEditorCtx(ctx) {
     if (!editable.length) return "";
     return `<div class="fp-group"><h4 class="fp-group-title">${escapeHtml(t(g.title))}</h4>
      <div class="form-grid">${renderFpFields(ctx, editable)}</div></div>`;
-  }).join("") + derivedBlockHTML(ctx, wasOpen);
+  }).join("") + (ctx.extraHTML ? ctx.extraHTML() : "") + derivedBlockHTML(ctx, wasOpen);
   FP_GROUPS.forEach(g => g.fields.forEach(f => { if (!f.derived) attachFpField(ctx, f); }));
+  if (ctx.attachExtra) ctx.attachExtra();
   // Values loaded from an existing profile can already be self-defeating, so
   // evaluate the warnings on render rather than only on edit.
   updateVersionWarning(ctx);
@@ -1367,6 +1479,7 @@ function openEdit(id) {
   const p = state.profiles.find(x => x.id === id);
   if (!p) return;
   state.editDraft = JSON.parse(JSON.stringify(p));
+  state.editLock = { on: !!p.lockHash, pass: "" };
   fpModalCtx.deviceId = "";
   EDIT_BASIC_FIELDS.forEach(k => {
     const el = document.getElementById("f_" + k);
@@ -1398,7 +1511,23 @@ async function saveEdit() {
     if (el) body[k] = el.value;
   });
   body.restoreTabs = document.getElementById("f_restoreTabs").checked;
-  try { await api.update(body); toast(t("ui.saved")); closeEdit(); await refresh(); }
+  // The launch password is changed by its own call, before the rest is saved:
+  // a wrong current password then leaves the form open with nothing written.
+  // Unticking removes it; ticked with nothing typed keeps the one already set.
+  const has = !!state.editDraft.lockHash;
+  const lock = state.editLock || { on: has, pass: "" };
+  if (lock.on && !has && lock.pass === "") { toast(t("lock.needPass")); return; }
+  const next = lock.on ? lock.pass : "";
+  const lockChange = lock.on ? lock.pass !== "" : has;
+  let current = "";
+  if (lockChange && has) {
+    current = await askWindowPassword({ title: t("lock.ask.title"), message: t("lock.ask.current") });
+    if (current === null) return;
+  }
+  try {
+    if (lockChange) await api.setProfilePassword(body.id, current, next);
+    await api.update(body); toast(t("ui.saved")); closeEdit(); await refresh();
+  }
   catch (e) { toastFail("btn.save", e); }
 }
 
@@ -1602,14 +1731,19 @@ function renderProxies() {
 
 async function addProxy() {
   const remark = document.getElementById("px_name").value.trim();
-  const typ    = document.getElementById("px_type").value;
-  const host   = document.getElementById("px_host").value.trim();
+  let host     = document.getElementById("px_host").value.trim();
+  // A share link pasted into the address field with another type selected is
+  // still a node.
+  let typ      = isXrayLink(host) ? "xray" : document.getElementById("px_type").value;
   const user   = document.getElementById("px_user").value;
   const pass   = document.getElementById("px_pass").value;
-  if (!host) { toast(t("ui.needHost"), "error"); return; }
   try {
+    if (typ === "xray" && !isXrayLink(host)) host = await xrayLinkFromForm("px", remark);
+    if (!host) { toast(t("ui.needHost"), "error"); return; }
     await api.addProxyParts(remark, typ, host, user, pass);
     ["px_name","px_host","px_user","px_pass"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
+    xrayResetForm("px");
+    syncPxType("px");
     toast(t("ui.added"));
     await refreshProxies();
   } catch (e) { toastFail("btn.add", e); }
@@ -1677,13 +1811,224 @@ function stripPort(host) {
   return i === -1 ? host : host.slice(0, i);
 }
 
+// ---- Xray nodes ----
+// A node is stored as its share link (vless:// vmess:// trojan:// ss://), which
+// is a credential from end to end. Nothing below ever displays it whole outside
+// the edit form: lists and pickers get the protocol and the server only.
+const XRAY_LINK_RE = /^(vless|vmess|trojan|ss):\/\//i;
+function isXrayLink(s) { return XRAY_LINK_RE.test(String(s || "").trim()); }
+
+function b64Text(s) {
+  return atob(String(s).trim().replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, ""));
+}
+
+// { proto, host } of a share link; host is "server:port", or "" when the link
+// cannot be read here (the backend is what validates it).
+function xrayInfo(link) {
+  const s = String(link || "").trim();
+  const m = XRAY_LINK_RE.exec(s);
+  if (!m) return null;
+  const proto = m[1].toLowerCase();
+  let host = "";
+  try {
+    if (proto === "vmess") {
+      const j = JSON.parse(b64Text(s.slice(m[0].length)));
+      if (j.add) host = j.add + ":" + j.port;
+    } else {
+      let body = s.slice(m[0].length).split("#")[0].split("?")[0].replace(/\/+$/, "");
+      if (proto === "ss" && !body.includes("@")) body = b64Text(body);
+      host = body.slice(body.lastIndexOf("@") + 1);
+    }
+  } catch (e) { host = ""; }
+  return { proto, host };
+}
+
+// For xray the address and credential fields give way to the node form.
+function syncPxType(prefix) {
+  const el = id => document.getElementById(prefix + "_" + id);
+  const type = el("type");
+  if (!type) return;
+  const on = type.value === "xray";
+  ["hostWrap", "userWrap", "passWrap"].forEach(id => { const w = el(id); if (w) w.style.display = on ? "none" : ""; });
+  const block = el("xray");
+  if (block) block.style.display = on ? "" : "none";
+  if (on) syncXrayForm(prefix);
+}
+
+// ---- The node form ----
+// Inputs are "<prefix>_x<name>"; XRAY_INPUTS maps them to the fields the
+// backend takes (xray.Fields). The stored form of a node is its share link:
+// the backend turns the form into one (api.xrayLink) and back (api.xrayFields).
+const XRAY_INPUTS = {
+  protocol: "protocol", address: "address", port: "port", id: "id", method: "method", flow: "flow",
+  network: "network", host: "host", path: "path", security: "security", sni: "sni", fp: "fingerprint",
+  alpn: "alpn", pbk: "publicKey", sid: "shortId", spx: "spiderX",
+  encryption: "encryption", pqv: "mldsa65Verify",
+};
+const XRAY_METHODS = {
+  vmess: ["auto", "aes-128-gcm", "chacha20-poly1305", "none", "zero"],
+  ss: ["aes-256-gcm", "aes-128-gcm", "chacha20-ietf-poly1305", "xchacha20-ietf-poly1305",
+       "2022-blake3-aes-128-gcm", "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305"],
+};
+// What a link held that the form has no input for, kept so that opening a node
+// and saving it again does not drop a parameter.
+const xrayExtra = { px: {}, pxe: {} };
+
+function xrayEl(prefix, name) { return document.getElementById(prefix + "_x" + name); }
+
+// A <select> can only hold a value it has an option for; a link may carry one
+// the list does not know.
+function setSelectValue(sel, value) {
+  if (!sel) return;
+  value = value == null ? "" : String(value);
+  if (sel.options && value && ![...sel.options].some(o => o.value === value)) {
+    sel.insertAdjacentHTML("beforeend", `<option>${escapeHtml(value)}</option>`);
+  }
+  sel.value = value;
+}
+
+function xrayMethodOptions(prefix, protocol, current) {
+  const sel = xrayEl(prefix, "method");
+  if (!sel) return;
+  const list = XRAY_METHODS[protocol] || [];
+  const value = list.includes(current) || (current && list.length) ? current : (list[0] || "");
+  const all = value && !list.includes(value) ? list.concat(value) : list;
+  sel.innerHTML = all.map(m => `<option>${escapeHtml(m)}</option>`).join("");
+  sel.value = value;
+}
+
+// Shows the inputs that mean something for the chosen protocol, transport and
+// security. Hidden inputs keep their values and still travel with the node —
+// a plain-TCP node with an HTTP camouflage header has a host and a path.
+function syncXrayForm(prefix) {
+  const val = name => { const e = xrayEl(prefix, name); return e ? e.value : ""; };
+  const show = (name, on) => { const w = xrayEl(prefix, name + "Wrap"); if (w) w.style.display = on ? "" : "none"; };
+  const link = val("mode") === "link";
+  show("link", link);
+  const manual = xrayEl(prefix, "manual");
+  if (manual) manual.style.display = link ? "none" : "";
+  const proto = val("protocol") || "vless", net = val("network") || "tcp", sec = val("security") || "none";
+  const ss = proto === "ss";
+  const idLabel = xrayEl(prefix, "idLabel");
+  if (idLabel) idLabel.textContent = proto === "vless" || proto === "vmess" ? "UUID" : t("proxy.field.pass");
+  const methodEl = xrayEl(prefix, "method");
+  if (methodEl && methodEl.dataset.proto !== proto) {
+    xrayMethodOptions(prefix, proto, methodEl.dataset.proto ? "" : methodEl.value);
+    methodEl.dataset.proto = proto;
+  }
+  show("method", ss || proto === "vmess");
+  show("flow", proto === "vless");
+  show("encryption", proto === "vless");
+  show("network", !ss);
+  show("security", !ss);
+  show("host", !ss && net !== "tcp" && net !== "grpc");
+  show("path", !ss && net !== "tcp");
+  const pathLabel = xrayEl(prefix, "pathLabel");
+  if (pathLabel) pathLabel.textContent = net === "grpc" ? "serviceName" : "Path";
+  show("sni", !ss && sec !== "none");
+  show("fp", !ss && sec !== "none");
+  show("alpn", !ss && sec === "tls");
+  ["pbk", "sid", "spx", "pqv"].forEach(n => show(n, !ss && sec === "reality"));
+}
+
+function xrayFormValues(prefix, remark) {
+  const f = { name: remark || "", extra: xrayExtra[prefix] || {} };
+  Object.keys(XRAY_INPUTS).forEach(name => {
+    const e = xrayEl(prefix, name);
+    f[XRAY_INPUTS[name]] = e ? String(e.value || "").trim() : "";
+  });
+  f.port = parseInt(f.port, 10) || 0;
+  return f;
+}
+
+function xraySetForm(prefix, f) {
+  f = f || {};
+  xrayExtra[prefix] = f.extra || {};
+  const proto = f.protocol || "vless";
+  setSelectValue(xrayEl(prefix, "protocol"), proto);
+  const methodEl = xrayEl(prefix, "method");
+  if (methodEl) { xrayMethodOptions(prefix, proto, f.method || ""); methodEl.dataset.proto = proto; }
+  Object.keys(XRAY_INPUTS).forEach(name => {
+    if (name === "protocol" || name === "method") return;
+    const e = xrayEl(prefix, name);
+    if (!e) return;
+    let v = f[XRAY_INPUTS[name]];
+    if (name === "port") v = v ? String(v) : "";
+    if (name === "network") v = v || "tcp";
+    if (name === "security") v = v || (proto === "trojan" ? "tls" : "none");
+    if (e.tagName === "SELECT") setSelectValue(e, v); else e.value = v == null ? "" : v;
+  });
+  syncXrayForm(prefix);
+}
+
+function xraySetMode(prefix, mode) {
+  const sel = xrayEl(prefix, "mode");
+  if (sel) sel.value = mode;
+  syncXrayForm(prefix);
+}
+
+function xrayResetForm(prefix) {
+  const link = xrayEl(prefix, "link");
+  if (link) link.value = "";
+  xraySetForm(prefix, {});
+  xraySetMode(prefix, "manual");
+}
+
+// Puts a stored node into the form: the link at once, the fields as soon as
+// the backend has read it. A link the backend cannot read stays editable as a
+// link.
+async function xrayLoadLink(prefix, link) {
+  const input = xrayEl(prefix, "link");
+  if (input) input.value = link || "";
+  xraySetForm(prefix, {});
+  xraySetMode(prefix, "link");
+  if (!link) { xraySetMode(prefix, "manual"); return; }
+  try {
+    const f = await api.xrayFields(link);
+    if (input && input.value !== link) return; // another node was opened meanwhile
+    xraySetForm(prefix, f);
+    xraySetMode(prefix, "manual");
+  } catch (e) { /* stays in link mode */ }
+}
+
+// Switching between the two ways of writing a node carries it over. A form
+// that does not make a node yet, or a link that cannot be read, stays where it
+// is rather than being thrown away.
+async function xrayModeChanged(prefix) {
+  const sel = xrayEl(prefix, "mode"), input = xrayEl(prefix, "link");
+  const toLink = sel.value === "link";
+  try {
+    if (toLink) {
+      const f = xrayFormValues(prefix, "");
+      if (f.address || f.id) input.value = await api.xrayLink(f);
+    } else if (input.value.trim()) {
+      xraySetForm(prefix, await api.xrayFields(input.value.trim()));
+    }
+  } catch (e) {
+    sel.value = toLink ? "manual" : "link";
+    toast(errText(e), "error");
+  }
+  syncXrayForm(prefix);
+}
+
+// The link to save for whatever the node form currently holds.
+async function xrayLinkFromForm(prefix, remark) {
+  const mode = xrayEl(prefix, "mode");
+  if (mode && mode.value === "link") return xrayEl(prefix, "link").value.trim();
+  return api.xrayLink(xrayFormValues(prefix, remark));
+}
+
 function proxyDisplayURL(url) {
+  const x = xrayInfo(url);
+  if (x) return x.proto + "://" + (x.host || "…");
   const p = parseProxyURL(url);
   return composePxQuickLine({ remark: "", typ: p.type, host: p.host, user: p.user, pass: p.pass });
 }
 
 // Parse a stored proxy URL back into parts so the edit modal can show them.
 function parseProxyURL(s) {
+  const x = xrayInfo(s);
+  if (x) return { type: "xray", host: x.host, user: "", pass: "" };
   try {
     const u = new URL(s);
     return {
@@ -1702,6 +2047,8 @@ function parseProxyURL(s) {
 // ("host:port@user:pass"), scheme prefix only when it isn't http, optional
 // " {remark}" suffix.
 function composePxQuickLine(f) {
+  // A node's line is its share link, as the bulk import takes it.
+  if (f.typ === "xray") return f.host + (f.remark ? " {" + f.remark + "}" : "");
   let line = (f.typ && f.typ !== "http" ? f.typ + "://" : "") + f.host;
   if (f.user || f.pass) line += "@" + f.user + ":" + f.pass;
   if (f.remark) line += " {" + f.remark + "}";
@@ -1717,6 +2064,7 @@ function parsePxQuickLine(line) {
     remark = line.slice(lb + 1, rb).trim();
     line = line.slice(0, lb).trim();
   }
+  if (isXrayLink(line)) return { remark, typ: "xray", host: line, user: "", pass: "" };
   let typ = "http";
   const m = line.match(/^(https?|socks5h?|socks):\/\//i);
   if (m) { typ = m[1].toLowerCase(); line = line.slice(m[0].length); }
@@ -1752,12 +2100,24 @@ function pxSetFields(f) {
   document.getElementById("pxe_host").value = f.host;
   document.getElementById("pxe_user").value = f.user;
   document.getElementById("pxe_pass").value = f.pass;
+  // For a node, f.host is its share link.
+  if (f.typ === "xray") { document.getElementById("pxe_host").value = ""; xrayLoadLink("pxe", f.host); }
+  syncPxType("pxe");
 }
 
-function togglePxQuick(on) {
+async function togglePxQuick(on) {
   const quick = document.getElementById("pxe_quick");
   if (on) {
-    quick.value = composePxQuickLine(pxFieldValues());
+    const f = pxFieldValues();
+    if (f.typ === "xray") {
+      try { f.host = await xrayLinkFromForm("pxe", ""); }
+      catch (e) {
+        toast(errText(e), "error");
+        document.getElementById("pxe_quickToggle").checked = false;
+        return;
+      }
+    }
+    quick.value = composePxQuickLine(f);
   } else {
     // Leaving quick mode writes the line back into the fields. An unparseable
     // line would silently lose the edit, so stay in quick mode instead.
@@ -1782,7 +2142,9 @@ function openPxEdit(id) {
   pxSetFields({
     remark: p.name || "",
     typ:    p.type || parts.type || "http",
-    host:   parts.host,
+    // The edit form is the one place a node's link is shown whole: it is the
+    // thing being edited.
+    host:   parts.type === "xray" ? p.url : parts.host,
     user:   parts.user,
     pass:   parts.pass,
   });
@@ -1803,8 +2165,9 @@ async function savePxEdit() {
   } else {
     f = pxFieldValues();
   }
-  if (!f.host) { toast(t("ui.needHost"), "error"); return; }
   try {
+    if (f.typ === "xray" && !isXrayLink(f.host)) f.host = await xrayLinkFromForm("pxe", f.remark);
+    if (!f.host) { toast(t("ui.needHost"), "error"); return; }
     const r = await api.updateProxyParts(id, f.remark, f.typ, f.host, f.user, f.pass);
     closePxEdit();
     // Profiles store the proxy URL, so the backend repoints the ones that used
@@ -1860,7 +2223,7 @@ function proxyLabel(url) {
   if (!url) return "";
   const hit = state.proxies.find(x => x.url === url);
   if (hit) return proxyOptionLabel(hit);
-  return url;
+  return isXrayLink(url) ? proxyDisplayURL(url) : url;
 }
 function escapeHtml(s) { return String(s || "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function extractBrowser(ua) { const m = /Chrome\/(\d+)/.exec(ua || ""); return m ? `Chrome ${m[1]}` : "Browser"; }
@@ -1998,6 +2361,10 @@ if (window.runtime && window.runtime.EventsOn) {
   window.runtime.EventsOn("profile:launched", () => refresh());
   window.runtime.EventsOn("profile:stopped", () => refresh());
   window.runtime.EventsOn("fp:progress", (payload) => {
+    if (kernelUrlBusy) {
+      const p = payload || {};
+      return kernelUrlProgress(p.phase, p.done || 0, p.total || 0);
+    }
     const phaseEl = document.getElementById("fpPhase");
     const fillEl  = document.getElementById("fpProgressFill");
     const sizeEl  = document.getElementById("fpSize");
@@ -2063,7 +2430,6 @@ function kernelLabel(k) {
   if (k.recommended) bits.push(t("kern.recommended"));
   if (!own && !k.tested) bits.push(t("kern.untested"));
   if (k.mayFreeze) bits.push(t("kern.mayFreeze"));
-  if (k.caps && k.caps.screenSpoofing) bits.push(t("kern.screen"));
   if (k.caps && k.caps.translate) bits.push(t("kern.translate"));
   if (!k.present) bits.push(t(own ? "kern.missing" : "kern.notDownloaded"));
   else if (k.selected) bits.push(t("kern.inUse"));
@@ -2077,7 +2443,7 @@ function renderKernelSelect() {
   const list = state.kernels || [];
   sel.innerHTML = list.map(k =>
     `<option value="${escapeHtml(kernelKey(k))}" ${k.selected ? "selected" : ""}>${escapeHtml(kernelLabel(k))}</option>`
-  ).join("") + `<option value="__custom__">${escapeHtml(t("settings.kernel.pathLabel"))}…</option>`;
+  ).join("") + `<option value="__custom__">${escapeHtml(t("kern.customOpt"))}</option>`;
 
   const cur = list.find(k => k.selected);
   const out = document.getElementById("set_kernelOut");
@@ -2086,10 +2452,73 @@ function renderKernelSelect() {
     out.textContent = bad ? t("kern.noExe") : "";
     out.className = bad ? "hint err" : "hint";
   }
+  // A download in progress keeps its form (and its cancel button) on screen
+  // through whatever re-renders the page meanwhile.
   const wrap = document.getElementById("set_kernelCustomWrap");
-  if (wrap) wrap.style.display = "none";
-  const pathEl = document.getElementById("set_kernelPath");
-  if (pathEl && cur) pathEl.value = cur.path || "";
+  if (wrap) wrap.style.display = kernelUrlBusy ? "" : "none";
+  if (kernelUrlBusy) sel.value = "__custom__";
+}
+
+// ---- A kernel from a download address ----
+let kernelUrlBusy = false;
+
+function setKernelUrlBusy(on) {
+  kernelUrlBusy = on;
+  const el = id => document.getElementById(id);
+  ["set_kernelUrl", "set_kernelSha", "set_kernel"].forEach(id => { const e = el(id); if (e) e.disabled = on; });
+  if (el("set_kernelUrlGo")) el("set_kernelUrlGo").style.display = on ? "none" : "";
+  if (el("set_kernelUrlCancel")) el("set_kernelUrlCancel").style.display = on ? "" : "none";
+  if (el("set_kernelBar")) el("set_kernelBar").style.display = on ? "" : "none";
+  if (el("set_kernelBarFill")) el("set_kernelBarFill").style.width = "0";
+}
+
+function kernelOut(text, cls) {
+  const out = document.getElementById("set_kernelOut");
+  if (out) { out.textContent = text; out.className = cls || "hint"; }
+}
+
+function cancelKernelUrl() { if (kernelUrlBusy) api.cancelInstall(); }
+
+// Downloads and unpacks, then offers the result like any other kernel: the
+// switch itself goes through chooseKernel, which first says which windows the
+// new kernel could not open.
+async function downloadKernelUrl() {
+  if (kernelUrlBusy || fpInstalling) return;
+  const urlEl = document.getElementById("set_kernelUrl"), shaEl = document.getElementById("set_kernelSha");
+  const url = (urlEl.value || "").trim(), sha = (shaEl.value || "").trim();
+  if (!url) { kernelOut(errText("err.kernelUrl"), "hint err"); return; }
+  setKernelUrlBusy(true);
+  kernelOut(t("fp.phase.download"));
+  let k;
+  try {
+    k = await api.installKernelUrl(url, sha);
+  } catch (e) {
+    setKernelUrlBusy(false);
+    const cancelled = String((e && e.message) || e) === "err.kernelCancelled";
+    kernelOut(errText(e), cancelled ? "hint" : "hint err");
+    if (!cancelled) jsLog("[installKernelUrl] " + errText(e));
+    return;
+  }
+  setKernelUrlBusy(false);
+  urlEl.value = ""; shaEl.value = "";
+  await loadKernels();
+  renderKernelSelect();
+  await chooseKernel({ kind: "custom", path: k.path, version: k.version, present: true });
+}
+
+function kernelUrlProgress(phase, done, total) {
+  const label = t("fp.phase." + phase);
+  const fill = document.getElementById("set_kernelBarFill");
+  if (phase === "download" && total > 0) {
+    const pct = Math.min(100, Math.floor(done / total * 100));
+    if (fill) fill.style.width = pct + "%";
+    kernelOut(`${label} ${megabytes(done)} / ${megabytes(total)} MB  (${pct}%)`);
+  } else if (phase === "download") {
+    kernelOut(done ? `${label} ${megabytes(done)} MB` : label);
+  } else {
+    if (fill) fill.style.width = "100%";
+    kernelOut(label);
+  }
 }
 
 function onKernelSelect() {
@@ -2099,13 +2528,6 @@ function onKernelSelect() {
   if (sel.value === "__custom__") { if (wrap) wrap.style.display = ""; return; }
   const k = state.kernels.find(x => kernelKey(x) === sel.value);
   if (k) return chooseKernel(k);
-}
-
-function saveKernelPath() {
-  const el = document.getElementById("set_kernelPath");
-  const path = (el && el.value || "").trim();
-  if (!path) return renderKernelSelect();
-  return chooseKernel({ kind: "path", path, version: "", present: true });
 }
 
 // Says which windows the kernel could not open, or "" when it opens them all.

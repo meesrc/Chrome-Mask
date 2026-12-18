@@ -174,7 +174,16 @@ func download(ctx context.Context, rel *KernelRelease, dst string, progress Prog
 	defer f.Close()
 	h := sha256.New()
 	// One byte past the expected size is enough for the digest to come out wrong.
-	body := io.LimitReader(resp.Body, rel.Size+1)
+	// A download from an address the user typed has no expected size: it goes
+	// by what the server announces, up to a ceiling.
+	limit, total := rel.Size+1, rel.Size
+	if rel.Size == 0 {
+		limit, total = maxCustomKernelSize+1, resp.ContentLength
+		if total < 0 {
+			total = 0
+		}
+	}
+	body := io.LimitReader(resp.Body, limit)
 	buf := make([]byte, 256*1024)
 	var done, reported int64
 	for {
@@ -186,8 +195,11 @@ func download(ctx context.Context, rel *KernelRelease, dst string, progress Prog
 			}
 			h.Write(buf[:n])
 			if done += int64(n); done-reported >= 1_000_000 {
-				report(progress, "download", done, rel.Size)
+				report(progress, "download", done, total)
 				reported = done
+			}
+			if rel.Size == 0 && done > maxCustomKernelSize {
+				return "", uierr.New("kernelTooBig")
 			}
 		}
 		if rerr == io.EOF {

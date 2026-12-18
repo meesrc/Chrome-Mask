@@ -23,6 +23,10 @@ var (
 	fourField = regexp.MustCompile(`([\w\-]+(?:\.[\w\-]+)+:\d{1,5}):[^\s:"']+:[^\s"']+`)
 	authValue = regexp.MustCompile(`(?i)(proxy-authorization["']?\s*[:=]\s*["'\[]*\w+\s+)[^\s"'\]]+`)
 
+	// A node's share link is a credential from end to end — the VMess form is
+	// one base64 blob with no "@" for the rules above to catch.
+	shareLink = regexp.MustCompile(`(?i)\b(vless|vmess|trojan|ss)://[^\s"'<>]+`)
+
 	schemeRe  = regexp.MustCompile(`(?i)[a-z][a-z0-9+.\-]*://`)
 	dottedRe  = regexp.MustCompile(`^(?:[\w\-]+(?:\.[\w\-]+)+|\[[0-9A-Fa-f:]+\])(?::\d{1,5})?(?:/\S*)?$`)
 	addressRe = regexp.MustCompile(`^(?:[\w\-]+(?:\.[\w\-]+)+|\[[0-9A-Fa-f:]+\]):\d{1,5}$`)
@@ -30,6 +34,7 @@ var (
 
 // Redact masks proxy credentials in s.
 func Redact(s string) string {
+	s = shareLink.ReplaceAllString(s, "${1}://***")
 	s = quotedURL.ReplaceAllString(s, "${1}***@")
 	s = atToken.ReplaceAllStringFunc(s, redactToken)
 	s = fourField.ReplaceAllString(s, "${1}:***")

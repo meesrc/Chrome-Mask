@@ -94,6 +94,10 @@ export function InstallKernel(arg1) {
   return window['go']['main']['App']['InstallKernel'](arg1);
 }
 
+export function InstallKernelFromURL(arg1, arg2) {
+  return window['go']['main']['App']['InstallKernelFromURL'](arg1, arg2);
+}
+
 export function IsLocked() {
   return window['go']['main']['App']['IsLocked']();
 }
@@ -112,6 +116,10 @@ export function KernelConflicts(arg1, arg2) {
 
 export function LaunchProfile(arg1) {
   return window['go']['main']['App']['LaunchProfile'](arg1);
+}
+
+export function LaunchProfileUnlocked(arg1, arg2) {
+  return window['go']['main']['App']['LaunchProfileUnlocked'](arg1, arg2);
 }
 
 export function LaunchProfiles(arg1) {
@@ -154,6 +162,10 @@ export function SetLogEnabled(arg1) {
   return window['go']['main']['App']['SetLogEnabled'](arg1);
 }
 
+export function SetProfilePassword(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SetProfilePassword'](arg1, arg2, arg3);
+}
+
 export function StopProfile(arg1) {
   return window['go']['main']['App']['StopProfile'](arg1);
 }
@@ -184,4 +196,12 @@ export function UpdateProxy(arg1) {
 
 export function UpdateProxyParts(arg1, arg2, arg3, arg4, arg5, arg6) {
   return window['go']['main']['App']['UpdateProxyParts'](arg1, arg2, arg3, arg4, arg5, arg6);
+}
+
+export function XrayFields(arg1) {
+  return window['go']['main']['App']['XrayFields'](arg1);
+}
+
+export function XrayLink(arg1) {
+  return window['go']['main']['App']['XrayLink'](arg1);
 }
