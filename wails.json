@@ -8,5 +8,12 @@
   "frontend:dev:serverUrl": "",
   "author": {
     "name": "Chrome-Mask"
+  },
+  "info": {
+    "companyName": "Chrome-Mask contributors",
+    "productName": "Chrome-Mask",
+    "productVersion": "1.2.1",
+    "copyright": "Copyright (C) 2026 Chrome-Mask contributors",
+    "comments": "Chromium fingerprint browser manager"
   }
 }

@@ -124,7 +124,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## chrome-mask.exe 内含的组件 / Compiled into chrome-mask.exe
 
-### Go 1.26.12
+### Go 1.27.4
 
 ```text
 Copyright 2009 The Go Authors.
