@@ -80,6 +80,9 @@ if errorlevel 1 (
     echo [buildwindows] ERROR: could not copy THIRD_PARTY_NOTICES.md next to the exe.
     exit /b 1
 )
+REM The GPL text and the NOTICE file travel with the binary too.
+copy /y "%~dp0LICENSE" "%~dp0build\bin\" >nul
+copy /y "%~dp0NOTICE" "%~dp0build\bin\" >nul
 
 REM The binary stays in build\bin and is run from there -- deliberately NOT
 REM copied to the repo root. chrome-mask-data\ is resolved relative to the

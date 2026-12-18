@@ -22,8 +22,9 @@ Chromium 指纹浏览器，Go + Wails v2 桌面应用（Windows）。每个窗�
 
 ## 功能
 
-- **窗口**：随机指纹、28 个机型预设、编辑、克隆、分组、拖动排序、搜索、批量启停删、记忆标签页
+- **窗口**：随机指纹、28 个机型预设、编辑、克隆、分组、拖动排序、搜索、批量启停删、记忆标签页；单个窗口可设访问密码、可隐藏（搜索完整名称才列出）
 - **代理**：http / https / socks5，支持账号密码（不弹认证框）、批量导入、连通测试；改了代理池会同步到使用它的窗口
+- **Xray 节点**：VLESS / VMess / Trojan / Shadowsocks，粘贴分享链接或逐项填写。需要自己把 [Xray](https://github.com/XTLS/Xray-core) 发布包里的 `xray.exe` 放进 `chrome-mask-data/xray/`
 - **安全**：可选访问密码，窗口列表和代理配置用 AES-256-GCM 加密
 - **迁移**：连同登录状态一起搬到另一台电脑
 - **界面**：11 种语言（简中、繁中、英、日、韩、德、法、西、葡、俄、越）
@@ -32,15 +33,15 @@ Chromium 指纹浏览器，Go + Wails v2 桌面应用（Windows）。每个窗�
 
 | | 官方内核（默认） | 自编译内核 |
 |---|---|---|
-| 来源 | [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium)，在程序内选版本下载：148（推荐）、144 | [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium) 151 + [`kernel-patches/`](kernel-patches/) |
-| 安装 | 程序内一键，下载后校验 SHA-256 | 放进 `chrome-mask-data/chromium-kernel/`，在「系统设置」里选 |
+| 来源 | [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium)，在程序内选版本下载：148（推荐）、144 | [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium) 159 + [`kernel-patches/159/`](kernel-patches/159/) |
+| 安装 | 程序内一键，下载后校验 SHA-256 | 放进 `chrome-mask-data/chromium-kernel/`，或在「系统设置」里用「添加自定义内核…」从下载地址安装（zip），再选中 |
 | 伪装 `screen.*`、内存 | 不支持 | 支持 |
 | 网页可识别的标识 | 有：`'fakeShadowRoot' in Element.prototype` | 无 |
 | 应用商店一键安装扩展 | 不支持 | 支持 |
 
-只提供测试过的版本，新增步骤见 [`docs/kernel-release-checklist.md`](docs/kernel-release-checklist.md)。官方 150 会卡死部分网页，没有收录。
+只提供测试过的版本。官方 150 会卡死部分网页，没有收录。
 
-自编译步骤见 [`docs/ungoogled-chromium-build.md`](docs/ungoogled-chromium-build.md)。
+补丁集的来源和每个补丁的作用见 [`kernel-patches/README.md`](kernel-patches/README.md)。
 
 ## 已知边界
 
@@ -62,7 +63,7 @@ node --test frontend/tests/app.test.mjs     # 前端测试
 
 **不要直接运行 `wails build -clean`**：它会清空 `build\bin`，连同里面的用户数据。
 
-需要 Go、[Wails v2 CLI](https://wails.io/)（装在 `~/go/bin`）；前端测试需要 Node。架构和开发约定见 [`CLAUDE.md`](CLAUDE.md)，内核选型经过见 [`docs/fingerprint-browser-options.md`](docs/fingerprint-browser-options.md)。
+需要 Go、[Wails v2 CLI](https://wails.io/)（装在 `~/go/bin`）；前端测试需要 Node。
 
 ```
 main.go, app.go        入口；前端可调用的全部方法
@@ -71,12 +72,13 @@ internal/
   fingerprint/         指纹生成、机型预设
   profile/ proxypool/  窗口列表与代理池的存储
   proxybridge/         本地代理桥：替浏览器向上游提交账号密码
+  xray/                Xray 节点：解析分享链接、启动外置的 xray 程序
   settings/ secretstore/  设置、访问密码、静态加密
   migrate/             迁移包
   logging/             日志（默认关闭，写入前隐去代理密码）
   uierr/ fsutil/ model/   可翻译的错误码、原子写文件、数据结构
 frontend/dist/         手写 HTML/CSS/JS，无打包器；文案全部在 i18n.js
-kernel-patches/        自编译内核的补丁集
+kernel-patches/        自编译内核的补丁集，一个 Chromium 大版本一个目录
 ```
 
 ## 第三方组件
@@ -85,4 +87,6 @@ kernel-patches/        自编译内核的补丁集
 
 ## 许可
 
-闭源，保留全部权利，见 [`LICENSE`](LICENSE)。第三方组件和移植的内核补丁按各自许可证执行。用户协议和发布说明在 [`docs/release/`](docs/release/)。
+管理程序以 [GNU GPL v3](LICENSE) 开源，版权声明见 [`NOTICE`](NOTICE)。分发修改版时必须同样以 GPL v3 公开源码。
+
+[`kernel-patches/`](kernel-patches/) 里的内核补丁改的是 Chromium 的代码，按 [BSD 3-Clause](kernel-patches/LICENSE) 授权，与 Chromium 一致。第三方组件按各自许可证执行。

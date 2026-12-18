@@ -37,3 +37,7 @@ user-data/
 *.log
 __pycache__/
 *.pyc
+
+# Internal docs stay local, not published.
+/docs/
+/CLAUDE.md

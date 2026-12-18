@@ -1,0 +1,22 @@
+Chrome-Mask
+Copyright (C) 2026 Chrome-Mask contributors
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License, version 3, as published by the
+Free Software Foundation.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License in LICENSE for
+more details.
+
+The following are not covered by the GPL and stay under their own licences.
+Nothing here restricts the rights those licences grant.
+
+1. kernel-patches/ -- patches to Chromium, under the BSD 3-Clause licence.
+   See kernel-patches/LICENSE. Patches 000-018 were ported from
+   fingerprint-chromium (licenses/fingerprint-chromium.txt); the code they
+   modify belongs to Chromium (licenses/chromium.txt) and ungoogled-chromium
+   (licenses/ungoogled-chromium.txt).
+2. The third-party components listed in THIRD_PARTY_NOTICES.md.
+3. The licence texts in licenses/ and the projects they belong to.
