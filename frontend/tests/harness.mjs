@@ -119,6 +119,8 @@ export function loadApp({ apiImpl = {}, elements = {}, lang = 'zh-CN' } = {}) {
 
   const sandbox = {
     atob: (v) => Buffer.from(v, 'base64').toString('binary'),
+    URL, // parseProxyURL: without it every ordinary proxy takes the unparsed fallback
+
     window: windowStub,
     document: documentStub,
     navigator: { language: 'en-US' },

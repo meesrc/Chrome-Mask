@@ -69,7 +69,7 @@ Requires Go and the [Wails v2 CLI](https://wails.io/) 2.13.0. The frontend tests
 
 ```powershell
 go -C tools install tool                    # installs the Wails CLI into ~/go/bin
-python scripts/package_release.py 1.2.3     # packs the release into build\dist, xray.exe included
+python scripts/package_release.py 1.2.4     # packs the release into build\dist, xray.exe included
 ```
 
 **Install the Wails CLI with the command above, not with `go install …/cmd/wails@v2.13.0`.** The latter brings a `golang.org/x/tools` that is too old: with a newer Go installed, `wails build` stops with `package "errors" without types was imported`. `tools/go.mod` pins a version that works.

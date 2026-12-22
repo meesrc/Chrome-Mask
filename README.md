@@ -69,7 +69,7 @@ node --test frontend/tests/app.test.mjs     # 前端测试
 
 ```powershell
 go -C tools install tool                    # 安装 Wails CLI 到 ~/go/bin
-python scripts/package_release.py 1.2.3     # 打发布包到 build\dist，含 xray.exe
+python scripts/package_release.py 1.2.4     # 打发布包到 build\dist，含 xray.exe
 ```
 
 **请用上面这条命令安装 Wails CLI，不要用 `go install …/cmd/wails@v2.13.0`。** 后者带的 `golang.org/x/tools` 太旧，本机 Go 比它新时 `wails build` 会报 `package "errors" without types was imported`；`tools/go.mod` 把它固定在能用的版本。

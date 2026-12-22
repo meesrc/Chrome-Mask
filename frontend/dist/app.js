@@ -1760,13 +1760,15 @@ async function testProxy(id) {
 // The proxy list shows URLs in the same address-first shorthand the bulk
 // import takes (1.2.3.4:1080@user:pass). Only the display is reordered — the
 // stored value stays a real URL, which is what the launcher and bridge need.
-// Label for a pool entry: "备注 - host". The remark alone is ambiguous —
+// Label for a pool entry: "备注 - host:port". The remark alone is ambiguous —
 // several proxies routinely share one (same vendor / same tag), so the picker
-// and the manage table would otherwise show identical-looking rows. The host
-// disambiguates them; port, scheme and credentials are left out (they add no
-// distinguishing value, and credentials would sit in plain sight in a <select>).
+// and the manage table would otherwise show identical-looking rows. The address
+// disambiguates them, and the port is part of it: a local client (Clash,
+// v2rayN) exposes every exit on 127.0.0.1 and tells them apart by port alone.
+// Scheme and credentials are left out (credentials would sit in plain sight in
+// a <select>).
 function proxyOptionLabel(p) {
-  const host = stripPort(parseProxyURL(p.url).host);
+  const host = parseProxyURL(p.url).host;
   const remark = (p.name || "").trim();
   if (!remark) return host || p.url;
   return host ? remark + " - " + host : remark;
@@ -1797,18 +1799,6 @@ function proxyOptionTitle(p) {
 function proxyUsers(url) {
   if (!url) return [];
   return (state.profiles || []).filter(x => x.proxy === url).map(x => x.name || x.id);
-}
-
-// "1.2.3.4:8080" -> "1.2.3.4"; IPv6 keeps its bracketed form ("[::1]:8080" ->
-// "[::1]") since the address itself contains colons.
-function stripPort(host) {
-  host = String(host || "");
-  if (host.startsWith("[")) {
-    const end = host.indexOf("]");
-    return end === -1 ? host : host.slice(0, end + 1);
-  }
-  const i = host.lastIndexOf(":");
-  return i === -1 ? host : host.slice(0, i);
 }
 
 // ---- Xray nodes ----
@@ -2216,7 +2206,7 @@ async function doBulkImport() {
 }
 
 // ---------- helpers ----------
-// proxyLabel: manage-table cell — same "备注 - host" form as the pickers, so a
+// proxyLabel: manage-table cell — same "备注 - host:port" form as the pickers, so a
 // row can be matched against the proxy the user picked. Falls back to the raw
 // URL when the proxy is no longer in the pool.
 function proxyLabel(url) {

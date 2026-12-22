@@ -973,8 +973,8 @@ test('a node is listed by protocol and server, never by its link', () => {
     const shown = app.proxyDisplayURL(link) + app.proxyOptionLabel({ url: link, name: 'r' }) + app.proxyLabel(link);
     for (const secret of [NODE_ID, 'PUBKEY', 'SsPass99', VMESS.slice(8)]) assert.ok(!shown.includes(secret), `${secret} shown in ${shown}`);
   }
-  assert.equal(app.proxyOptionLabel({ url: VLESS, name: '香港' }), '香港 - hk.example.com');
-  assert.equal(app.proxyOptionLabel({ url: SS, name: '' }), '[2001:db8::1]');
+  assert.equal(app.proxyOptionLabel({ url: VLESS, name: '香港' }), '香港 - hk.example.com:443');
+  assert.equal(app.proxyOptionLabel({ url: SS, name: '' }), '[2001:db8::1]:8388');
   // A link this side cannot read still must not be echoed.
   assert.equal(app.proxyDisplayURL('vmess://%%%'), 'vmess://…');
   // Ordinary proxies do not take the node path.
@@ -1185,4 +1185,21 @@ test('a failed or cancelled kernel download says so and selects nothing', async 
   await run;
   assert.equal(app.getEl('set_kernelOut').className, 'hint', 'cancelling is not an error');
   assert.ok(!(app.calls.SetKernelPath || []).length);
+});
+
+// A local client (Clash, v2rayN) puts every exit on 127.0.0.1 and tells them
+// apart by port, so the port has to be in the label and each window has to
+// resolve to its own entry.
+test('proxies on one IP and different ports stay apart', () => {
+  const app = loadApp();
+  const jp = { id: 'a', name: '日本', url: 'socks5://127.0.0.1:1080', type: 'socks5' };
+  const kr = { id: 'b', name: '韩国', url: 'socks5://127.0.0.1:1081', type: 'socks5' };
+  app.state.proxies = [jp, kr];
+  assert.equal(app.proxyLabel(jp.url), '日本 - 127.0.0.1:1080');
+  assert.equal(app.proxyLabel(kr.url), '韩国 - 127.0.0.1:1081');
+  // Same remark: the port is then the only thing telling the two apart.
+  kr.name = '日本';
+  assert.notEqual(app.proxyLabel(jp.url), app.proxyLabel(kr.url));
+  // Credentials stay out of the label.
+  assert.equal(app.proxyOptionLabel({ url: 'http://user:Secret99@1.2.3.4:8080', name: 'x' }), 'x - 1.2.3.4:8080');
 });
