@@ -59,7 +59,7 @@ func TestInstallKernelFromURL(t *testing.T) {
 	srv := serveBytes(t, body)
 
 	var phases []string
-	k, err := InstallKernelFromURL(context.Background(), " "+srv.URL+"/any-name?token=x ", strings.ToUpper(sumOf(body)),
+	k, err := InstallKernelFromURL(context.Background(), " "+srv.URL+"/any-name?token=x ",
 		func(phase string, _, _ int64) { phases = append(phases, phase) })
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +101,7 @@ func TestInstallKernelFromURL(t *testing.T) {
 	}
 
 	// The same kernel again replaces the copy rather than failing or piling up.
-	again, err := InstallKernelFromURL(context.Background(), srv.URL, sumOf(body), nil)
+	again, err := InstallKernelFromURL(context.Background(), srv.URL, nil)
 	if err != nil || again.Path != k.Path || findBrowserBinary(again.Path) == "" {
 		t.Fatalf("%+v %v", again, err)
 	}
@@ -110,10 +110,9 @@ func TestInstallKernelFromURL(t *testing.T) {
 		t.Errorf("%d entries under custom-kernels, want 1", len(entries))
 	}
 
-	// The checksum is optional over https.
-	bare, err := InstallKernelFromURL(context.Background(), srv.URL, "", nil)
-	if err != nil || bare.Path != k.Path || findBrowserBinary(bare.Path) == "" {
-		t.Fatalf("without a checksum: %+v %v", bare, err)
+	// The digest of the archive comes back for the user to compare.
+	if again.SHA256 != sumOf(body) {
+		t.Errorf("sha256 %q, want %s", again.SHA256, sumOf(body))
 	}
 }
 
@@ -125,25 +124,21 @@ func TestInstallKernelFromURLRefusals(t *testing.T) {
 	ctx := context.Background()
 
 	for _, bad := range []string{"", "not a url", "ftp://h/k.zip", "file:///c:/k.zip", "https://"} {
-		_, err := InstallKernelFromURL(ctx, bad, "", nil)
+		_, err := InstallKernelFromURL(ctx, bad, nil)
 		wantErr(t, err, "kernelUrl")
 	}
 	// Plain http, even with a checksum: refused before anything is fetched.
 	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
 	defer plain.Close()
-	_, err := InstallKernelFromURL(ctx, plain.URL, sumOf(body), nil)
+	_, err := InstallKernelFromURL(ctx, plain.URL, nil)
 	wantErr(t, err, "kernelUrl")
 	// Nor may an https address hand the download on to plain http.
 	hop := serveTLS(t, http.RedirectHandler(plain.URL+"/k.zip", http.StatusFound))
-	_, err = InstallKernelFromURL(ctx, hop.URL, sumOf(body), nil)
+	_, err = InstallKernelFromURL(ctx, hop.URL, nil)
 	wantErr(t, err, "kernelDownload")
-	_, err = InstallKernelFromURL(ctx, good.URL, "abc", nil)
-	wantErr(t, err, "kernelSha")
-	_, err = InstallKernelFromURL(ctx, good.URL, strings.Repeat("0", 64), nil)
-	wantErr(t, err, "kernelHash")
 
 	junk := []byte("<html>404</html>")
-	_, err = InstallKernelFromURL(ctx, serveBytes(t, junk).URL, sumOf(junk), nil)
+	_, err = InstallKernelFromURL(ctx, serveBytes(t, junk).URL, nil)
 	wantErr(t, err, "kernelNotZip")
 
 	var buf bytes.Buffer
@@ -151,16 +146,16 @@ func TestInstallKernelFromURLRefusals(t *testing.T) {
 	w, _ := zw.Create("readme.txt")
 	_, _ = w.Write([]byte("no browser here"))
 	_ = zw.Close()
-	_, err = InstallKernelFromURL(ctx, serveBytes(t, buf.Bytes()).URL, sumOf(buf.Bytes()), nil)
+	_, err = InstallKernelFromURL(ctx, serveBytes(t, buf.Bytes()).URL, nil)
 	wantErr(t, err, "kernelNoExe")
 
 	missing := serveTLS(t, http.NotFoundHandler())
-	_, err = InstallKernelFromURL(ctx, missing.URL, strings.Repeat("0", 64), nil)
+	_, err = InstallKernelFromURL(ctx, missing.URL, nil)
 	wantErr(t, err, "kernelDownload")
 
 	old := maxCustomKernelSize
 	maxCustomKernelSize = 10
-	_, err = InstallKernelFromURL(ctx, good.URL, sumOf(body), nil)
+	_, err = InstallKernelFromURL(ctx, good.URL, nil)
 	maxCustomKernelSize = old
 	if err == nil {
 		t.Fatal("a download past the size ceiling was accepted")
@@ -184,7 +179,7 @@ func TestInstallKernelFromURLCancelled(t *testing.T) {
 		cancel()
 		<-r.Context().Done()
 	}))
-	_, err := InstallKernelFromURL(ctx, srv.URL, strings.Repeat("0", 64), nil)
+	_, err := InstallKernelFromURL(ctx, srv.URL, nil)
 	if err != ErrKernelCancelled {
 		t.Fatalf("got %v", err)
 	}
@@ -200,7 +195,7 @@ func TestInstallKernelFromURLKeepsTheOldKernelWhenTheSwapFails(t *testing.T) {
 	resetChoice(t)
 	body := kernelZip(t)
 	srv := serveBytes(t, body)
-	k, err := InstallKernelFromURL(context.Background(), srv.URL, sumOf(body), nil)
+	k, err := InstallKernelFromURL(context.Background(), srv.URL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +211,7 @@ func TestInstallKernelFromURLKeepsTheOldKernelWhenTheSwapFails(t *testing.T) {
 		return oldRetry(from, to)
 	}
 	defer func() { renameRetry = oldRetry }()
-	if _, err := InstallKernelFromURL(context.Background(), srv.URL, sumOf(body), nil); err == nil {
+	if _, err := InstallKernelFromURL(context.Background(), srv.URL, nil); err == nil {
 		t.Fatal("the failed swap reported success")
 	}
 	if _, err := os.Stat(marker); err != nil {

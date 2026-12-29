@@ -94,8 +94,8 @@ export function InstallKernel(arg1) {
   return window['go']['main']['App']['InstallKernel'](arg1);
 }
 
-export function InstallKernelFromURL(arg1, arg2) {
-  return window['go']['main']['App']['InstallKernelFromURL'](arg1, arg2);
+export function InstallKernelFromURL(arg1) {
+  return window['go']['main']['App']['InstallKernelFromURL'](arg1);
 }
 
 export function IsLocked() {

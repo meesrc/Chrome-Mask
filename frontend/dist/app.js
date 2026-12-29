@@ -7,7 +7,7 @@ const api = {
   delMany:      (ids) => window.go.main.App.DeleteProfiles(ids),
   launch:       (id) => window.go.main.App.LaunchProfile(id),
   launchLocked: (id, pw) => window.go.main.App.LaunchProfileUnlocked(id, pw),
-  installKernelUrl: (url, sha) => window.go.main.App.InstallKernelFromURL(url, sha),
+  installKernelUrl: (url) => window.go.main.App.InstallKernelFromURL(url),
   xrayFields:   (link) => window.go.main.App.XrayFields(link),
   xrayLink:     (f) => window.go.main.App.XrayLink(f),
   setProfilePassword: (id, current, next) => window.go.main.App.SetProfilePassword(id, current, next),
@@ -2484,7 +2484,7 @@ let kernelUrlBusy = false;
 function setKernelUrlBusy(on) {
   kernelUrlBusy = on;
   const el = id => document.getElementById(id);
-  ["set_kernelUrl", "set_kernelSha", "set_kernel"].forEach(id => { const e = el(id); if (e) e.disabled = on; });
+  ["set_kernelUrl", "set_kernel"].forEach(id => { const e = el(id); if (e) e.disabled = on; });
   if (el("set_kernelUrlGo")) el("set_kernelUrlGo").style.display = on ? "none" : "";
   if (el("set_kernelUrlCancel")) el("set_kernelUrlCancel").style.display = on ? "" : "none";
   if (el("set_kernelBar")) el("set_kernelBar").style.display = on ? "" : "none";
@@ -2496,6 +2496,15 @@ function kernelOut(text, cls) {
   if (out) { out.textContent = text; out.className = cls || "hint"; }
 }
 
+// The SHA-256 of the last downloaded archive. Its own line, because the status
+// line next to it is rewritten by the switch that follows the download.
+function kernelShaOut(sha) {
+  const out = document.getElementById("set_kernelShaOut");
+  if (!out) return;
+  out.textContent = sha ? tf("kern.sha", sha) : "";
+  out.style.display = sha ? "" : "none";
+}
+
 function cancelKernelUrl() { if (kernelUrlBusy) api.cancelInstall(); }
 
 // Downloads and unpacks, then offers the result like any other kernel: the
@@ -2503,14 +2512,15 @@ function cancelKernelUrl() { if (kernelUrlBusy) api.cancelInstall(); }
 // new kernel could not open.
 async function downloadKernelUrl() {
   if (kernelUrlBusy || fpInstalling) return;
-  const urlEl = document.getElementById("set_kernelUrl"), shaEl = document.getElementById("set_kernelSha");
-  const url = (urlEl.value || "").trim(), sha = (shaEl.value || "").trim();
+  const urlEl = document.getElementById("set_kernelUrl");
+  const url = (urlEl.value || "").trim();
   if (!url) { kernelOut(errText("err.kernelUrl"), "hint err"); return; }
+  kernelShaOut("");
   setKernelUrlBusy(true);
   kernelOut(t("fp.phase.download"));
   let k;
   try {
-    k = await api.installKernelUrl(url, sha);
+    k = await api.installKernelUrl(url);
   } catch (e) {
     setKernelUrlBusy(false);
     const cancelled = String((e && e.message) || e) === "err.kernelCancelled";
@@ -2519,7 +2529,10 @@ async function downloadKernelUrl() {
     return;
   }
   setKernelUrlBusy(false);
-  urlEl.value = ""; shaEl.value = "";
+  urlEl.value = "";
+  // Nothing was asked for to check the download against, so say what arrived:
+  // the user compares it with the value the kernel's publisher gives.
+  kernelShaOut(k.sha256);
   await loadKernels();
   renderKernelSelect();
   await chooseKernel({ kind: "custom", path: k.path, version: k.version, present: true });

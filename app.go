@@ -480,10 +480,10 @@ func (a *App) InstallKernel(version string) error {
 // typed and unpacks it next to the others. Unlike InstallKernel it does not
 // switch to it: which windows the new kernel cannot open is only known once
 // its version is, so the UI asks first and then selects it like any other.
-func (a *App) InstallKernelFromURL(rawURL, sha256 string) (*browser.DownloadedKernel, error) {
+func (a *App) InstallKernelFromURL(rawURL string) (*browser.DownloadedKernel, error) {
 	var k *browser.DownloadedKernel
 	err := a.whileInstalling(func(ctx context.Context, progress browser.Progress) (err error) {
-		k, err = browser.InstallKernelFromURL(ctx, rawURL, sha256, progress)
+		k, err = browser.InstallKernelFromURL(ctx, rawURL, progress)
 		return err
 	})
 	if err != nil {

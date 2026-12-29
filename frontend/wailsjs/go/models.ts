@@ -19,6 +19,7 @@ export namespace browser {
 	export class DownloadedKernel {
 	    path: string;
 	    version: string;
+	    sha256: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new DownloadedKernel(source);
@@ -28,6 +29,7 @@ export namespace browser {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.path = source["path"];
 	        this.version = source["version"];
+	        this.sha256 = source["sha256"];
 	    }
 	}
 	export class FPStatus {

@@ -403,6 +403,7 @@
             <label data-i18n="settings.kernel.label"></label>
             <select id="set_kernel" onchange="onKernelSelect()"></select>
             <div id="set_kernelOut" class="hint"></div>
+            <div id="set_kernelShaOut" class="hint" style="display:none;user-select:text;word-break:break-all;font-family:ui-monospace,Consolas,monospace"></div>
           </div>
           <!-- A kernel of the user's own, downloaded from an address into the
                data directory. Once there it is one more entry in the list above. -->
@@ -416,8 +417,6 @@
                   <button class="secondary" id="set_kernelUrlGo" onclick="downloadKernelUrl()" data-i18n="btn.download"></button>
                   <button class="ghost" id="set_kernelUrlCancel" onclick="cancelKernelUrl()" style="display:none" data-i18n="btn.cancel"></button>
                 </div>
-                <input id="set_kernelSha" spellcheck="false" autocomplete="off" style="margin-top:8px"
-                       data-i18n="kern.shaPh" data-i18n-attr="placeholder" />
                 <div class="fp-progress-bar" id="set_kernelBar" style="display:none;margin-top:10px"><div id="set_kernelBarFill"></div></div>
                 <div class="field-hint" style="margin-top:8px" data-i18n="kern.urlHint"></div>
               </div>

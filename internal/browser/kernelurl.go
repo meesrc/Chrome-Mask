@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/ghostmask/ghostmask/internal/uierr"
@@ -27,41 +26,38 @@ func downloadedDir() string { return filepath.Join(dataRoot, downloadedDirName) 
 type DownloadedKernel struct {
 	Path    string `json:"path"`
 	Version string `json:"version"`
+	// SHA256 is the digest of the archive that arrived, for the user to compare
+	// with the one its publisher gives.
+	SHA256 string `json:"sha256"`
 }
-
-var sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // InstallKernelFromURL downloads a kernel archive (a zip holding the browser)
 // from an address the user gave and unpacks it under custom-kernels/. It does
 // not select the result, and changes nothing unless it succeeds.
 //
-// Only https. The SHA-256 is optional: TLS says who answered, not what they
-// sent, and the kernels carry no signature, so a digest is the one thing that
-// pins the bytes. When one is given the download must match it.
-func InstallKernelFromURL(ctx context.Context, rawURL, sha256 string, progress Progress) (*DownloadedKernel, error) {
+// Only https. Nothing is asked for to check the archive against: TLS says who
+// answered, not what they sent, and the kernels carry no signature. The digest
+// of what arrived is returned instead, and the UI shows it.
+func InstallKernelFromURL(ctx context.Context, rawURL string, progress Progress) (*DownloadedKernel, error) {
 	if !installMu.TryLock() {
 		return nil, errKernelBusy
 	}
 	defer installMu.Unlock()
 
 	rawURL = strings.TrimSpace(rawURL)
-	sha256 = strings.ToLower(strings.TrimSpace(sha256))
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Host == "" || u.Scheme != "https" {
 		return nil, uierr.New("kernelUrl")
 	}
-	if sha256 != "" && !sha256Re.MatchString(sha256) {
-		return nil, uierr.New("kernelSha")
-	}
 
-	k, err := installFromURL(ctx, rawURL, sha256, progress)
+	k, err := installFromURL(ctx, rawURL, progress)
 	if err != nil && ctx.Err() != nil {
 		return nil, ErrKernelCancelled
 	}
 	return k, err
 }
 
-func installFromURL(ctx context.Context, rawURL, sha256 string, progress Progress) (*DownloadedKernel, error) {
+func installFromURL(ctx context.Context, rawURL string, progress Progress) (*DownloadedKernel, error) {
 	staging := filepath.Join(downloadedDir(), stagingDirName)
 	if err := os.RemoveAll(staging); err != nil { // left by an app that was killed
 		return nil, err
@@ -80,10 +76,6 @@ func installFromURL(ctx context.Context, rawURL, sha256 string, progress Progres
 	sum, err := download(ctx, &KernelRelease{URL: rawURL}, archive, progress)
 	if err != nil {
 		return nil, err
-	}
-	if sha256 != "" && sum != sha256 {
-		log.Printf("kernel download: sha256 is %s, want %s; discarded", sum, sha256)
-		return nil, errKernelHash
 	}
 
 	report(progress, "extract", 0, 0)
@@ -133,5 +125,5 @@ func installFromURL(ctx context.Context, rawURL, sha256 string, progress Progres
 		return nil, err
 	}
 	report(progress, "done", 0, 0)
-	return &DownloadedKernel{Path: dst, Version: version}, nil
+	return &DownloadedKernel{Path: dst, Version: version, SHA256: sum}, nil
 }

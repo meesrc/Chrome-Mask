@@ -1159,10 +1159,9 @@ test('a downloaded kernel is selected through the usual switch', async () => {
   });
   await tick();
   app.getEl('set_kernelUrl').value = '  https://dl.example.com/k.zip  ';
-  app.getEl('set_kernelSha').value = ' ABC ';
   const run = app.downloadKernelUrl();
   await tick();
-  assert.deepEqual(app.calls.InstallKernelFromURL[0], ['https://dl.example.com/k.zip', 'ABC']);
+  assert.deepEqual(app.calls.InstallKernelFromURL[0], ['https://dl.example.com/k.zip']);
   assert.equal(app.getEl('set_kernelUrlGo').style.display, 'none', 'download gives way to cancel');
   assert.equal(app.getEl('set_kernelUrlCancel').style.display, '');
   assert.equal(app.getEl('set_kernelUrl').disabled, true);
@@ -1180,13 +1179,18 @@ test('a downloaded kernel is selected through the usual switch', async () => {
   app.renderKernelSelect();
   assert.equal(app.getEl('set_kernelCustomWrap').style.display, '');
 
-  finish({ path: 'data\\custom-kernels\\160.0.0.1', version: '160.0.0.1' });
+  finish({ path: 'data\\custom-kernels\\160.0.0.1', version: '160.0.0.1', sha256: 'ab12'.repeat(16) });
   await run;
   assert.deepEqual(app.calls.KernelConflicts.pop(), ['data\\custom-kernels\\160.0.0.1', '160.0.0.1'], 'conflicts are checked first');
   assert.deepEqual(app.calls.SetKernelPath.pop(), ['data\\custom-kernels\\160.0.0.1']);
   assert.equal(app.getEl('set_kernelUrl').value, '');
   assert.equal(app.getEl('set_kernelUrl').disabled, false);
   assert.equal(app.getEl('set_kernelUrlGo').style.display, '');
+  // Nothing is typed in to check against; what arrived is shown instead, on a
+  // line the switch that follows does not overwrite.
+  assert.ok(app.getEl('set_kernelShaOut').textContent.includes('ab12'.repeat(16)));
+  assert.equal(app.getEl('set_kernelShaOut').style.display, '');
+  assert.ok(!/set_kernelSha"/.test(readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8')), 'the checksum input is gone');
 });
 
 test('a failed or cancelled kernel download says so and selects nothing', async () => {

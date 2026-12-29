@@ -52,7 +52,7 @@ export function ImportProxiesBulk(arg1:string):Promise<main.BulkImportResult>;
 
 export function InstallKernel(arg1:string):Promise<void>;
 
-export function InstallKernelFromURL(arg1:string,arg2:string):Promise<browser.DownloadedKernel>;
+export function InstallKernelFromURL(arg1:string):Promise<browser.DownloadedKernel>;
 
 export function IsLocked():Promise<boolean>;
 
