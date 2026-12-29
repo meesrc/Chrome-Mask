@@ -1,6 +1,6 @@
 # 159 —— ungoogled-chromium 159.0.8154.107
 
-本目录是 Chromium 159 的补丁集：25 个补丁加 `series`。来源、与上游的差异和通用的维护规则见
+本目录是 Chromium 159 的补丁集：27 个补丁加 `series`。来源、与上游的差异和通用的维护规则见
 [`../README.md`](../README.md)。
 
 | | |
@@ -29,6 +29,12 @@
 > 编译时还要注意：
 > - `chrome.exe` 的版权信息里留着没替换的 `@LASTCHANGE_YEAR@`。
 > - Windows SDK 从 10.0.26100 升到 10.0.28000，`TOOLCHAIN_HASH` 变为 `3bfcb536c8`，旧工具链不能直接用。
+
+> 2026-12-29 新增两个补丁：
+> - `030-canvas-noise-consistency.patch`：画布噪声只加在画过文字或路径的画布上，只落在抗锯齿混合像素上，
+>   所有读取与复制路径共用同一份加噪结果；顺带修正 `writable_addr` 宏缺括号（纯色区域被误判为边缘）、
+>   toDataURL 重复加噪、编码时对任意图片加噪。已知限制：先画文字再 putImageData 并读回，能看出噪声。
+> - `031-client-hints-engine-version.patch`：未传品牌版本时，client hints 用内核自身版本而不是写死的 144。
 
 ## 本版本的顺序约束
 

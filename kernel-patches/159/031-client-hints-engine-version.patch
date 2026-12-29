@@ -1,0 +1,48 @@
+--- a/third_party/blink/common/user_agent/user_agent_metadata.cc
++++ b/third_party/blink/common/user_agent/user_agent_metadata.cc
+@@ -316,7 +316,7 @@
+ // 2. If brand is not Chrome (Edge/Opera/Vivaldi) -> return latest version
+ // 3. If has fingerprint seed -> return kChromiumVersions[seed % size]
+ // 4. Otherwise -> return first version in array
+-std::string GetChromiumVersion() {
++std::string GetChromiumVersion(const std::string& engine_version) {
+   using namespace ungoogled::fingerprint;
+   const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
+ 
+@@ -329,7 +329,7 @@
+     }
+     // 2. Non-Chrome brand (Edge/Opera/Vivaldi) -> use latest Chromium version
+     if (brand != "chrome" && !brand.empty()) {
+-      return kChromiumVersions[0];
++      return engine_version.empty() ? kChromiumVersions[0] : engine_version;
+     }
+   }
+ 
+@@ -338,11 +338,15 @@
+     int seed = 0;
+     base::StringToInt(
+         command_line->GetSwitchValueASCII(switches::kFingerprint), &seed);
+-    return kChromiumVersions[seed % std::size(kChromiumVersions)];
++    if (engine_version.empty()) {
++      return kChromiumVersions[seed % std::size(kChromiumVersions)];
++    }
+   }
+ 
+-  // 4. Return first version
+-  return kChromiumVersions[0];
++  // 4. The engine's own version. The UA string always carries the engine's
++  // major, so any other default makes the client hints contradict it (a 159
++  // engine used to report Sec-CH-UA 144 when no brand version was passed).
++  return engine_version.empty() ? kChromiumVersions[0] : engine_version;
+ }
+ 
+ // Helper to extract major version from full version string
+@@ -384,7 +388,7 @@
+ 
+   using namespace ungoogled::fingerprint;
+ 
+-  std::string chromium_version = GetChromiumVersion();
++  std::string chromium_version = GetChromiumVersion(metadata->full_version);
+   std::string chromium_major = GetMajorVersion(chromium_version);
+   int seed = 0;
+   base::StringToInt(chromium_major, &seed);

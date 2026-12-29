@@ -23,3 +23,5 @@ extra/chromemask/026-device-memory.patch
 extra/chromemask/027-restore-webstore-install.patch
 extra/chromemask/028-webstore-ntp-tile-url.patch
 extra/chromemask/029-about-version-without-build-type.patch
+extra/chromemask/030-canvas-noise-consistency.patch
+extra/chromemask/031-client-hints-engine-version.patch

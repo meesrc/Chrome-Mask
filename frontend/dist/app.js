@@ -259,7 +259,7 @@ function profileRowHTML(p) {
       ${(p.tags && p.tags.length) ? `<div style="margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${p.tags.map(t => `<span class="tag dim">${escapeHtml(t)}</span>`).join("")}</div>` : ""}
     </td>
     <td style="white-space:nowrap"><span class="status-dot ${isRun ? "on" : "off"}"></span>${t(ending ? "status.stopping" : isRun ? "status.running" : "status.stopped")}</td>
-    <td title="${escapeHtml(p.userAgent)}">${escapeHtml(p.uachPlatform || p.platform)}</td>
+    <td title="${escapeHtml(p.userAgent)}">${escapeHtml(p.uachPlatform || p.platform)}${platformMismatch(p) ? ` <span class="row-warn" title="${escapeHtml(tf("w.platformRow", hostUACHPlatform()))}">${ICON.warn}</span>` : ""}</td>
     <td title="${escapeHtml(p.timezone || "")}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:118px">${escapeHtml(p.timezone || "—")}</td>
     <td title="${escapeHtml(p.proxy || "")}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px">${escapeHtml(proxyLabel(p.proxy) || "—")}</td>
     <td class="actions">
@@ -856,7 +856,7 @@ const FP_GROUPS = [
     title: "grp.identity",
     fields: [
       { key: "uachPlatform", label: "f.os", type: "select", options: ["Windows","macOS","Linux"],
-        hint: "h.os" },
+        hint: "h.os", warn: true },
       { key: "__device", label: "f.device", type: "device",
         hint: "h.device" },
       { key: "userAgent", label: "User-Agent", full: true, derived: true,
@@ -1083,6 +1083,7 @@ function renderFpEditorCtx(ctx) {
   // evaluate the warnings on render rather than only on edit.
   updateVersionWarning(ctx);
   updateResolutionWarning(ctx);
+  updatePlatformWarning(ctx);
 }
 
 // Inline stroke icons (currentColor, 1em) — same visual language as the
@@ -1091,6 +1092,7 @@ function renderFpEditorCtx(ctx) {
 const ICON = {
   lock: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>',
   unlock: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2"/></svg>',
+  warn: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
   pencil: '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
 };
 
@@ -1180,6 +1182,32 @@ function updateVersionWarning(ctx) {
   const cMajor = String((ctx.target && ctx.target.browserFullVersion) || "").split(".")[0];
   setFieldWarn(ctx, "browserFullVersion", (kMajor && cMajor && kMajor !== cMajor)
     ? tf("w.version", kMajor, cMajor)
+    : "");
+}
+
+// The OS the manager runs on — the browser windows run on it too, so their
+// fonts, text rendering and GPU strings are this OS's whatever the profile says.
+function hostUACHPlatform() {
+  const nav = (typeof navigator !== "undefined" && navigator) || {};
+  const p = String((nav.userAgentData && nav.userAgentData.platform) || nav.platform || "");
+  if (/^win/i.test(p)) return "Windows";
+  if (/^mac/i.test(p)) return "macOS";
+  if (/linux|x11/i.test(p)) return "Linux";
+  return "";
+}
+
+// Claiming another OS pairs one system's identity with another system's
+// rendering — checks notice. Warned, never blocked, and existing profiles are
+// never rewritten: changing the OS changes the fingerprint sites already know.
+function platformMismatch(p) {
+  const host = hostUACHPlatform();
+  const claimed = (p && p.uachPlatform) || "";
+  return !!(host && claimed && claimed !== host);
+}
+
+function updatePlatformWarning(ctx) {
+  setFieldWarn(ctx, "uachPlatform", platformMismatch(ctx.target)
+    ? tf("w.platform", hostUACHPlatform(), ctx.target.uachPlatform)
     : "");
 }
 
@@ -1449,6 +1477,7 @@ function attachFpField(ctx, s) {
     // the read-only block. Only that block — redrawing the form would yank focus
     // out of the input being typed in.
     renderDerivedBlock(ctx);
+    updatePlatformWarning(ctx);   // the OS select and device presets both move it
     ctx.onChange();
   });
 }

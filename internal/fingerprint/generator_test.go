@@ -286,3 +286,22 @@ func TestRandomNeverPicksAndroidByItself(t *testing.T) {
 		}
 	}
 }
+
+// An unhinted profile claims the OS the browser really runs on. Anything else
+// pairs one OS's claims with another OS's fonts and rendering.
+func TestRandomDefaultsToHostOS(t *testing.T) {
+	withKernelVersion(t, "")
+	want := map[string]string{"windows": "Windows", "macos": "macOS", "linux": "Linux"}[hostOSFamily()]
+	for range 50 {
+		if p := Random("t"); p.UACHPlatform != want {
+			t.Fatalf("Random picked %q on a %q host", p.UACHPlatform, want)
+		}
+		if p := RandomWithHints("t", "", "en-US"); p.UACHPlatform != want {
+			t.Fatalf("RandomWithHints(\"\") picked %q on a %q host", p.UACHPlatform, want)
+		}
+	}
+	// An explicit choice is still honoured.
+	if p := RandomWithHints("t", "linux", ""); p.UACHPlatform != "Linux" {
+		t.Fatalf("explicit linux hint gave %q", p.UACHPlatform)
+	}
+}

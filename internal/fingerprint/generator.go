@@ -210,10 +210,17 @@ func Random(name string) *model.Profile               { return RandomWithHints(n
 func RandomWithOS(name, osHint string) *model.Profile { return RandomWithHints(name, osHint, "") }
 
 // RandomWithHints biases by OS family and optionally overrides language/locale.
+// An empty osHint means THIS machine's OS, not any OS: fonts, text rendering
+// and GPU strings all come from the host, so a Windows machine claiming macOS
+// contradicts itself in ways checks do notice (verified against a real managed
+// challenge). Claiming another OS is still possible, but only by asking for it.
 // langHint is a BCP-47 tag like "zh-CN" — when provided, it replaces the
 // randomly-picked language so the profile speaks the user's actual language by
 // default. Timezone stays random (real users often have mismatched lang/tz).
 func RandomWithHints(name, osHint, langHint string) *model.Profile {
+	if osHint == "" {
+		osHint = hostOSFamily()
+	}
 	p := randomCore(name, osHint)
 	if langHint != "" {
 		p.Language = langHint

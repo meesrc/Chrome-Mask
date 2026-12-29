@@ -35,8 +35,9 @@ var sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // from an address the user gave and unpacks it under custom-kernels/. It does
 // not select the result, and changes nothing unless it succeeds.
 //
-// sha256 is optional over https. Over plain http it is required: without
-// either, anyone on the path could hand back a different executable.
+// Only https. The SHA-256 is optional: TLS says who answered, not what they
+// sent, and the kernels carry no signature, so a digest is the one thing that
+// pins the bytes. When one is given the download must match it.
 func InstallKernelFromURL(ctx context.Context, rawURL, sha256 string, progress Progress) (*DownloadedKernel, error) {
 	if !installMu.TryLock() {
 		return nil, errKernelBusy
@@ -46,14 +47,11 @@ func InstallKernelFromURL(ctx context.Context, rawURL, sha256 string, progress P
 	rawURL = strings.TrimSpace(rawURL)
 	sha256 = strings.ToLower(strings.TrimSpace(sha256))
 	u, err := url.Parse(rawURL)
-	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+	if err != nil || u.Host == "" || u.Scheme != "https" {
 		return nil, uierr.New("kernelUrl")
 	}
 	if sha256 != "" && !sha256Re.MatchString(sha256) {
 		return nil, uierr.New("kernelSha")
-	}
-	if u.Scheme == "http" && sha256 == "" {
-		return nil, uierr.New("kernelUrlPlain")
 	}
 
 	k, err := installFromURL(ctx, rawURL, sha256, progress)
@@ -72,7 +70,10 @@ func installFromURL(ctx context.Context, rawURL, sha256 string, progress Progres
 	if err := os.MkdirAll(unpacked, 0755); err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(staging)
+	defer func() {
+		_ = os.RemoveAll(staging)
+		_ = os.Remove(downloadedDir()) // only if empty: a first download that failed
+	}()
 
 	archive := filepath.Join(staging, "kernel.zip")
 	report(progress, "download", 0, 0)
@@ -110,14 +111,25 @@ func installFromURL(ctx context.Context, rawURL, sha256 string, progress Progres
 	}
 
 	dst := filepath.Join(downloadedDir(), name)
+	replaced := filepath.Join(staging, "replaced")
+	moved := false
 	if _, err := os.Stat(dst); err == nil {
 		// Moved aside, not deleted in place: a kernel with a window open cannot
 		// be moved, and then it must stay whole.
-		if err := os.Rename(dst, filepath.Join(staging, "replaced")); err != nil {
+		if err := os.Rename(dst, replaced); err != nil {
 			return nil, uierr.New("kernelInUse")
 		}
+		moved = true
 	}
 	if err := renameRetry(unpacked, dst); err != nil {
+		// The old copy sits in staging, which is about to be deleted: put it
+		// back, or a failed update would cost the user the kernel they had.
+		if moved {
+			if rerr := renameRetry(replaced, dst); rerr != nil {
+				log.Printf("kernel download: could not put the previous kernel back: %v", rerr)
+				return nil, err
+			}
+		}
 		return nil, err
 	}
 	report(progress, "done", 0, 0)

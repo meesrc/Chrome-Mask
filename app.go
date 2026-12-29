@@ -218,7 +218,7 @@ func (a *App) CreateProfile(name, proxy string) *model.Profile {
 
 // PreviewProfile returns a freshly-randomised profile WITHOUT persisting it.
 // Used by the create page to show a live fingerprint preview that the user can
-// re-roll before committing. osHint: "", "windows", "macos", "linux".
+// re-roll before committing. osHint: "" (this machine's OS), "windows", "macos", "linux".
 func (a *App) PreviewProfile(osHint, langHint string) *model.Profile {
 	return fingerprint.RandomWithHints("", osHint, langHint)
 }

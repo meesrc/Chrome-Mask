@@ -1,0 +1,454 @@
+--- a/third_party/blink/renderer/core/html/canvas/canvas_rendering_context_host.cc
++++ b/third_party/blink/renderer/core/html/canvas/canvas_rendering_context_host.cc
+@@ -32,6 +32,26 @@
+ 
+ namespace blink {
+ 
++scoped_refptr<StaticBitmapImage>
++CanvasRenderingContextHost::MaybeAddFingerprintNoise(
++    scoped_refptr<StaticBitmapImage> image) const {
++  if (!image || !HasFingerprintNoiseContent() ||
++      !StaticBitmapImage::FingerprintCanvasNoiseEnabled()) {
++    return image;
++  }
++  const int64_t content_id =
++      image->PaintImageForCurrentFrame().GetContentIdForFrame(0u);
++  if (content_id && content_id == fingerprint_noised_content_id_ &&
++      fingerprint_noised_image_) {
++    return fingerprint_noised_image_;
++  }
++  scoped_refptr<StaticBitmapImage> noised =
++      StaticBitmapImage::WithFingerprintNoise(std::move(image));
++  fingerprint_noised_image_ = noised;
++  fingerprint_noised_content_id_ = content_id;
++  return noised;
++}
++
+ namespace {
+ 
+ bool CanUseGPU() {
+--- a/third_party/blink/renderer/core/html/canvas/canvas_rendering_context_host.h
++++ b/third_party/blink/renderer/core/html/canvas/canvas_rendering_context_host.h
+@@ -126,6 +126,20 @@
+   virtual void PageVisibilityChanged();
+ 
+   bool IsWebGL() const;
++
++  // Set once the canvas has drawn text or a path — the anti-aliased content
++  // fingerprinting reads. Never cleared. Canvases that only hold solid fills
++  // or put/copied pixels are read back exactly, as in Chrome. WebGL output is
++  // always rendered, so it always counts.
++  void MarkFingerprintNoiseContent() { fingerprint_noise_content_ = true; }
++  bool HasFingerprintNoiseContent() const {
++    return fingerprint_noise_content_ || IsWebGL();
++  }
++  // |image| with the seeded noise if this canvas carries noise-worthy content
++  // and canvas spoofing is on; cached per content id so repeated drawImage()
++  // of an unchanged canvas does not read it back every time.
++  scoped_refptr<StaticBitmapImage> MaybeAddFingerprintNoise(
++      scoped_refptr<StaticBitmapImage> image) const;
+   bool IsWebGPU() const;
+   bool IsRenderingContext2D() const;
+   bool IsImageBitmapRenderingContext() const;
+@@ -191,6 +205,9 @@
+   gfx::Size size_;
+ 
+  private:
++  bool fingerprint_noise_content_ = false;
++  mutable scoped_refptr<StaticBitmapImage> fingerprint_noised_image_;
++  mutable int64_t fingerprint_noised_content_id_ = 0;
+ 
+   bool did_record_canvas_size_to_uma_ = false;
+   HostType host_type_ = HostType::kNone;
+--- a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
++++ b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
+@@ -1482,58 +1482,10 @@
+   ImageEncodingMimeType encoding_mime_type =
+       ImageEncoderUtils::ToEncodingMimeType(mime_type);
+ 
+-  scoped_refptr<StaticBitmapImage> image_bitmap = Snapshot(source_buffer);
++  scoped_refptr<StaticBitmapImage> image_bitmap =
++      MaybeAddFingerprintNoise(Snapshot(source_buffer));
+   if (image_bitmap) {
+ 
+-    // 添加指纹保护：在创建 ImageDataBuffer 之前修改像素数据副本
+-    const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
+-    if (command_line->HasSwitch(switches::kFingerprint) &&
+-        (!command_line->HasSwitch(switches::kDisableSpoofing) ||
+-         command_line->GetSwitchValueASCII(switches::kDisableSpoofing).find("canvas") == std::string::npos)) {
+-
+-      // 获取图像的像素数据进行修改（创建完全独立的副本）
+-      SkImageInfo image_info = SkImageInfo::Make(
+-          image_bitmap->width(),
+-          image_bitmap->height(),
+-          kRGBA_8888_SkColorType,  // 使用标准的RGBA格式
+-          kUnpremul_SkAlphaType);
+-
+-      // 创建独立的像素缓冲区副本
+-      size_t row_bytes = image_info.minRowBytes();
+-      size_t buffer_size = image_info.computeMinByteSize();
+-
+-      if (buffer_size > 0 && buffer_size <= partition_alloc::MaxAllocationSize()) {
+-        std::vector<uint8_t> pixel_buffer(buffer_size);
+-
+-        // 从原始图像读取像素数据到我们的副本中
+-        PaintImage original_paint_image = image_bitmap->PaintImageForCurrentFrame();
+-        if (original_paint_image.readPixels(image_info, pixel_buffer.data(), row_bytes, 0, 0)) {
+-
+-          // 对副本应用指纹保护修改（不影响原始数据）
+-          StaticBitmapImage::ShuffleSubchannelColorData(
+-              pixel_buffer.data(), image_info);
+-
+-          // 用修改后的像素数据创建完全新的图像对象
+-          sk_sp<SkData> modified_data = SkData::MakeWithCopy(pixel_buffer.data(), buffer_size);
+-          if (modified_data) {
+-            sk_sp<SkImage> modified_sk_image = SkImages::RasterFromData(
+-                image_info, modified_data, row_bytes);
+-
+-            if (modified_sk_image) {
+-              // 创建新的 StaticBitmapImage，使用通用的创建方法
+-              PaintImage modified_paint_image = PaintImageBuilder::WithDefault()
+-                  .set_id(PaintImage::GetNextId())
+-                  .set_image(modified_sk_image, PaintImage::GetNextContentId())
+-                  .TakePaintImage();
+-
+-              image_bitmap = StaticBitmapImage::Create(
+-                  modified_paint_image, image_bitmap->Orientation());
+-            }
+-          }
+-        }
+-      }
+-    }
+-
+     std::unique_ptr<ImageDataBuffer> data_buffer =
+         ImageDataBuffer::Create(image_bitmap);
+     if (!data_buffer)
+@@ -1636,7 +1588,8 @@
+       ImageEncoderUtils::ToEncodingMimeType(mime_type);
+ 
+   CanvasAsyncBlobCreator* async_creator = nullptr;
+-  scoped_refptr<StaticBitmapImage> image_bitmap = Snapshot(kBackBuffer);
++  scoped_refptr<StaticBitmapImage> image_bitmap =
++      MaybeAddFingerprintNoise(Snapshot(kBackBuffer));
+   if (image_bitmap) {
+     auto* options = ImageEncodeOptions::Create();
+     options->setType(ImageEncoderUtils::MimeTypeName(encoding_mime_type));
+@@ -2058,7 +2011,9 @@
+ scoped_refptr<Image> HTMLCanvasElement::GetSourceImageForCanvas(
+     SourceImageStatus* status,
+     const gfx::SizeF&) {
+-  return GetSourceImageForCanvasInternal(status);
++  // drawImage / createPattern / createImageBitmap / texImage2D copy what
++  // getImageData would read, noise included — a copy must not launder it.
++  return MaybeAddFingerprintNoise(GetSourceImageForCanvasInternal(status));
+ }
+ 
+ scoped_refptr<StaticBitmapImage>
+--- a/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
++++ b/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
+@@ -425,7 +425,7 @@
+   }
+   *status = image ? kNormalSourceImageStatus : kInvalidSourceImageStatus;
+ 
+-  return image;
++  return MaybeAddFingerprintNoise(std::move(image));
+ }
+ 
+ ScriptPromise<ImageBitmap> OffscreenCanvas::CreateImageBitmap(
+@@ -603,7 +603,8 @@
+   }
+ 
+   base::TimeTicks start_time = base::TimeTicks::Now();
+-  scoped_refptr<StaticBitmapImage> image_bitmap = context_->GetImage();
++  scoped_refptr<StaticBitmapImage> image_bitmap =
++      MaybeAddFingerprintNoise(context_->GetImage());
+   if (image_bitmap) {
+     auto* resolver = MakeGarbageCollected<ScriptPromiseResolver<Blob>>(
+         script_state, exception_state.GetContext());
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+@@ -1476,6 +1476,18 @@
+   }
+ 
+   scoped_refptr<StaticBitmapImage> snapshot = GetImage();
++  // One noised image per canvas content, shared with toDataURL/toBlob and
++  // with drawImage/createImageBitmap copies, so every way of reading the
++  // canvas — and any sub-rectangle of it — agrees pixel for pixel.
++  {
++    CanvasRenderingContextHost* fp_host = HostAsHTMLCanvasElement();
++    if (!fp_host) {
++      fp_host = HostAsOffscreenCanvas();
++    }
++    if (fp_host && snapshot) {
++      snapshot = fp_host->MaybeAddFingerprintNoise(std::move(snapshot));
++    }
++  }
+ 
+   // Determine if the array should be zero initialized, or if it will be
+   // completely overwritten.
+@@ -1523,12 +1535,6 @@
+       DCHECK(!bounds.intersect(SkIRect::MakeXYWH(sx, sy, sw, sh)));
+     }
+ 
+-    const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
+-    if (read_pixels_successful && command_line->HasSwitch(switches::kFingerprint) &&
+-        (!command_line->HasSwitch(switches::kDisableSpoofing) ||
+-         command_line->GetSwitchValueASCII(switches::kDisableSpoofing).find("canvas") == std::string::npos)) {
+-      StaticBitmapImage::ShuffleSubchannelColorData(image_data_pixmap.addr(), image_data_pixmap.info());
+-    }
+   }
+ 
+   return image_data;
+@@ -2093,6 +2099,12 @@
+     return;
+   }
+ 
++  if (HTMLCanvasElement* fp_canvas = HostAsHTMLCanvasElement()) {
++    fp_canvas->MarkFingerprintNoiseContent();
++  } else if (OffscreenCanvas* fp_offscreen = HostAsOffscreenCanvas()) {
++    fp_offscreen->MarkFingerprintNoiseContent();
++  }
++
+   HTMLCanvasElement* canvas = HostAsHTMLCanvasElement();
+   if (canvas) {
+     // The style resolution required for fonts is not available in frame-less
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/canvas_2d_recorder_context.cc
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/canvas_2d_recorder_context.cc
+@@ -1610,6 +1610,14 @@
+     return;
+   }
+ 
++  // fill()/stroke() of a path: anti-aliased geometry, the other half of what
++  // canvas fingerprinting reads. fillRect/strokeRect do not come through here.
++  if (HTMLCanvasElement* fp_canvas = HostAsHTMLCanvasElement()) {
++    fp_canvas->MarkFingerprintNoiseContent();
++  } else if (OffscreenCanvas* fp_offscreen = HostAsOffscreenCanvas()) {
++    fp_offscreen->MarkFingerprintNoiseContent();
++  }
++
+   gfx::RectF bounds(path.BoundingRect());
+   if (std::isnan(bounds.x()) || std::isnan(bounds.y()) ||
+       std::isnan(bounds.width()) || std::isnan(bounds.height())) {
+--- a/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
++++ b/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
+@@ -153,13 +153,10 @@
+ bool ImageDataBuffer::EncodeImage(const ImageEncodingMimeType mime_type,
+                                   const double& quality,
+                                   Vector<unsigned char>* encoded_image) const {
+-  const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
+-  if (command_line->HasSwitch(switches::kFingerprint) &&
+-      (!command_line->HasSwitch(switches::kDisableSpoofing) ||
+-       command_line->GetSwitchValueASCII(switches::kDisableSpoofing).find("canvas") == std::string::npos)) {
+-    // shuffle subchannel color data within the pixmap
+-    StaticBitmapImage::ShuffleSubchannelColorData(pixmap_.writable_addr(), pixmap_.info());
+-  }
++  // Canvas noise is applied by the canvas before encoding (toDataURL, toBlob,
++  // convertToBlob), and only to canvases that drew text or paths. Doing it
++  // here too noised every encode — twice for toDataURL — including frames
++  // that never came from a canvas.
+   std::optional<skhdr::Metadata> hdr_metadata =
+       ImageEncoderUtils::ToSkHdrMetadata(hdr_metadata_);
+   return ImageEncoder::Encode(encoded_image, pixmap_,
+--- a/third_party/blink/renderer/platform/graphics/static_bitmap_image.cc
++++ b/third_party/blink/renderer/platform/graphics/static_bitmap_image.cc
+@@ -127,7 +127,60 @@
+ // set the component to maximum-delta if it is >= maximum, or add to existing color component (color + delta)
+ #define shuffleComponent(color, max, delta) ( (color) >= (max) ? ((max)-(delta)) : ((color)+(delta)) )
+ 
+-#define writable_addr(T, p, stride, x, y) (T*)((const char *)p + y * stride + x * sizeof(T))
++// Every argument parenthesised: callers pass `x + 1` / `y + 1`, and without
++// the parentheses those became byte offsets (x + 4, y + stride), so flat
++// areas were mistaken for edges and solid fills read back altered.
++#define writable_addr(T, p, stride, x, y) \
++  (T*)((const char*)(p) + (y) * (stride) + (x) * sizeof(T))
++
++// static
++bool StaticBitmapImage::FingerprintCanvasNoiseEnabled() {
++  const base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
++  return command_line->HasSwitch(switches::kFingerprint) &&
++         (!command_line->HasSwitch(switches::kDisableSpoofing) ||
++          command_line->GetSwitchValueASCII(switches::kDisableSpoofing)
++                  .find("canvas") == std::string::npos);
++}
++
++// static
++scoped_refptr<StaticBitmapImage> StaticBitmapImage::WithFingerprintNoise(
++    scoped_refptr<StaticBitmapImage> image) {
++  if (!image) {
++    return image;
++  }
++  // The same RGBA/unpremul layout getImageData() hands to the noise, so every
++  // read path of one canvas yields identical pixels.
++  // Premultiplied, like the canvas backing itself: reading it this way is
++  // lossless, so untouched pixels copy exactly. Only opaque pixels get noise,
++  // and for those the premultiplied values equal what getImageData() sees.
++  SkImageInfo image_info =
++      SkImageInfo::Make(image->width(), image->height(),
++                        kRGBA_8888_SkColorType, kPremul_SkAlphaType);
++  size_t row_bytes = image_info.minRowBytes();
++  size_t buffer_size = image_info.computeMinByteSize();
++  if (buffer_size == 0 || buffer_size > (size_t{1} << 30)) {
++    return image;
++  }
++  std::vector<uint8_t> pixel_buffer(buffer_size);
++  if (!image->PaintImageForCurrentFrame().readPixels(
++          image_info, pixel_buffer.data(), row_bytes, 0, 0)) {
++    return image;
++  }
++  ShuffleSubchannelColorData(pixel_buffer.data(), image_info);
++  sk_sp<SkData> data = SkData::MakeWithCopy(pixel_buffer.data(), buffer_size);
++  if (!data) {
++    return image;
++  }
++  sk_sp<SkImage> sk_image = SkImages::RasterFromData(image_info, data, row_bytes);
++  if (!sk_image) {
++    return image;
++  }
++  PaintImage paint_image = PaintImageBuilder::WithDefault()
++                               .set_id(PaintImage::GetNextId())
++                               .set_image(sk_image, PaintImage::GetNextContentId())
++                               .TakePaintImage();
++  return StaticBitmapImage::Create(paint_image, image->Orientation());
++}
+ 
+ void StaticBitmapImage::ShuffleSubchannelColorData(const void *addr, const SkImageInfo& info) {
+   auto w = info.width(), h = info.height();
+@@ -172,84 +225,36 @@
+       // 检查当前像素是否为边缘像素，并且不是纯黑或纯白
+       switch (colorType) {
+         case kRGBA_8888_SkColorType:
+-        {
+-          auto *current = writable_addr(uint32_t, addr, fRowBytes, x, y);
+-          auto *right = writable_addr(uint32_t, addr, fRowBytes, x + 1, y);
+-          auto *bottom = writable_addr(uint32_t, addr, fRowBytes, x, y + 1);
+-
+-          auto r = SkGetPackedR32(*current);
+-          auto g = SkGetPackedG32(*current);
+-          auto b = SkGetPackedB32(*current);
+-
+-          // 检查是否不是纯黑或纯白
+-          isValidColor = !((r == 0 && g == 0 && b == 0) || (r == 255 && g == 255 && b == 255));
+-
+-          // 检查是否为边缘（与右侧或下侧像素不同）
+-          if (isValidColor) {
+-            isEdge = (*current != *right) || (*current != *bottom);
+-          }
+-
+-          if (isEdge && isValidColor) {
+-            // 直接处理这个像素
+-            std::string pixel_key_base = seed_str + "_x" + std::to_string(x) + "_y" + std::to_string(y);
+-            std::string pixel_key_r = pixel_key_base + "_r";
+-            std::string pixel_key_g = pixel_key_base + "_g";
+-            std::string pixel_key_b = pixel_key_base + "_b";
+-
+-            uint8_t shuffleR = std::hash<std::string>{}(pixel_key_r) & 1;
+-            uint8_t shuffleG = std::hash<std::string>{}(pixel_key_g) & 1;
+-            uint8_t shuffleB = std::hash<std::string>{}(pixel_key_b) & 1;
+-
+-            auto a = SkGetPackedA32(*current);
+-            r = (r & ~0x1) | shuffleR;
+-            g = (g & ~0x1) | shuffleG;
+-            b = (b & ~0x1) | shuffleB;
+-
+-            *current = (a << SK_A32_SHIFT) | (r << SK_R32_SHIFT) |
+-                      (g << SK_G32_SHIFT) | (b << SK_B32_SHIFT);
+-            modified_pixels++;
+-            processed_rows.insert(y);
+-            processed_cols.insert(x);
+-          }
+-        }
+-        break;
+-
+         case kBGRA_8888_SkColorType:
+         {
++          // Only blended pixels: ones that differ from all four neighbours,
++          // i.e. anti-aliased text and curve edges. The inside and the rim of
++          // a flat fill always match a neighbour, and their exact values are
++          // predictable from the drawing calls — noise there is detectable.
++          // Alpha is byte 3 in both layouts; bytes 0-2 are the colour.
+           auto *current = writable_addr(uint32_t, addr, fRowBytes, x, y);
+-          auto *right = writable_addr(uint32_t, addr, fRowBytes, x + 1, y);
+-          auto *bottom = writable_addr(uint32_t, addr, fRowBytes, x, y + 1);
+-
+-          auto b = SkGetPackedR32(*current);
+-          auto g = SkGetPackedG32(*current);
+-          auto r = SkGetPackedB32(*current);
+-
+-          // 检查是否不是纯黑或纯白
+-          isValidColor = !((r == 0 && g == 0 && b == 0) || (r == 255 && g == 255 && b == 255));
+-
+-          // 检查是否为边缘（与右侧或下侧像素不同）
++          const uint32_t c = *current;
++          const uint32_t a = c >> 24;
++          uint8_t *bytes = reinterpret_cast<uint8_t*>(current);
++          isValidColor = a > 0 &&
++              !(bytes[0] == 0 && bytes[1] == 0 && bytes[2] == 0) &&
++              !(bytes[0] == a && bytes[1] == a && bytes[2] == a);
+           if (isValidColor) {
+-            isEdge = (*current != *right) || (*current != *bottom);
++            isEdge = c != *writable_addr(uint32_t, addr, fRowBytes, x + 1, y) &&
++                     c != *writable_addr(uint32_t, addr, fRowBytes, x, y + 1) &&
++                     (x == 0 || c != *writable_addr(uint32_t, addr, fRowBytes, x - 1, y)) &&
++                     (y == 0 || c != *writable_addr(uint32_t, addr, fRowBytes, x, y - 1));
+           }
+-
+           if (isEdge && isValidColor) {
+-            // 直接处理这个像素
+             std::string pixel_key_base = seed_str + "_x" + std::to_string(x) + "_y" + std::to_string(y);
+-            std::string pixel_key_r = pixel_key_base + "_r";
+-            std::string pixel_key_g = pixel_key_base + "_g";
+-            std::string pixel_key_b = pixel_key_base + "_b";
+-
+-            uint8_t shuffleR = std::hash<std::string>{}(pixel_key_r) & 1;
+-            uint8_t shuffleG = std::hash<std::string>{}(pixel_key_g) & 1;
+-            uint8_t shuffleB = std::hash<std::string>{}(pixel_key_b) & 1;
+-
+-            auto a = SkGetPackedA32(*current);
+-            r = (r & ~0x1) | shuffleR;
+-            g = (g & ~0x1) | shuffleG;
+-            b = (b & ~0x1) | shuffleB;
+-
+-            *current = (a << SK_BGRA_A32_SHIFT) | (r << SK_BGRA_R32_SHIFT) |
+-                      (g << SK_BGRA_G32_SHIFT) | (b << SK_BGRA_B32_SHIFT);
++            for (int i = 0; i < 3; i++) {
++              uint8_t bit = std::hash<std::string>{}(pixel_key_base + "_c" + std::to_string(i)) & 1;
++              uint8_t v = (bytes[i] & ~0x1) | bit;
++              // Premultiplied data: a colour channel may never exceed alpha.
++              if (v <= a) {
++                bytes[i] = v;
++              }
++            }
+             modified_pixels++;
+             processed_rows.insert(y);
+             processed_cols.insert(x);
+--- a/third_party/blink/renderer/platform/graphics/static_bitmap_image.h
++++ b/third_party/blink/renderer/platform/graphics/static_bitmap_image.h
+@@ -43,6 +43,12 @@
+         orientation_(orientation) {}
+ 
+   static void ShuffleSubchannelColorData(const void *addr, const SkImageInfo& info);
++  // --fingerprint set and "canvas" not in --disable-spoofing.
++  static bool FingerprintCanvasNoiseEnabled();
++  // A raster copy of |image| with the seeded noise applied; |image| itself is
++  // untouched. Returns |image| unchanged if it cannot be read back.
++  static scoped_refptr<StaticBitmapImage> WithFingerprintNoise(
++      scoped_refptr<StaticBitmapImage> image);
+ 
+   bool IsStaticBitmapImage() const override { return true; }
+ 
+--- a/third_party/blink/renderer/platform/image-encoders/image_encoder.cc
++++ b/third_party/blink/renderer/platform/image-encoders/image_encoder.cc
+@@ -54,10 +54,9 @@
+                           const skhdr::Metadata* hdr_metadata,
+                           ImageEncodingMimeType mime_type,
+                           double quality) {
+-  if (RuntimeEnabledFeatures::FingerprintingCanvasImageDataNoiseEnabled()) {
+-    // shuffle subchannel color data within the pixmap
+-    StaticBitmapImage::ShuffleSubchannelColorData(src.writable_addr(), src.info());
+-  }
++  // No noise here: canvases add it themselves before encoding, and only when
++  // they drew text or paths. A second pass here double-noised toDataURL and
++  // noised encodes of canvases that must read back exactly.
+   switch (mime_type) {
+     case kMimeTypeJpeg: {
+       SkJpegEncoder::Options options;

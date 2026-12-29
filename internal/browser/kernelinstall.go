@@ -122,8 +122,9 @@ func installRelease(ctx context.Context, rel *KernelRelease, progress Progress) 
 }
 
 // renameRetry gives a virus scanner time to let go of the files just written;
-// Windows refuses to rename a directory while any of them is open.
-func renameRetry(from, to string) error {
+// Windows refuses to rename a directory while any of them is open. A variable
+// so a test can make the last step of an install fail.
+var renameRetry = func(from, to string) error {
 	var err error
 	for i := 0; i < 20; i++ {
 		if err = os.Rename(from, to); err == nil {
@@ -132,6 +133,21 @@ func renameRetry(from, to string) error {
 		time.Sleep(500 * time.Millisecond)
 	}
 	return err
+}
+
+// downloadClient fetches kernels. An https address may not be redirected to a
+// plain one: GitHub sends the download on to another host, and a hop to http
+// would hand the archive to anyone on the path.
+var downloadClient = &http.Client{CheckRedirect: noDowngrade}
+
+func noDowngrade(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
+		return errors.New("redirected from https to " + req.URL.Scheme)
+	}
+	return nil
 }
 
 // download fetches rel into dst and returns the SHA-256 of what arrived.
@@ -158,7 +174,7 @@ func download(ctx context.Context, rel *KernelRelease, dst string, progress Prog
 		return "", err
 	}
 	req.Header.Set("User-Agent", "chrome-mask")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := downloadClient.Do(req)
 	if err != nil {
 		return "", fail(err)
 	}

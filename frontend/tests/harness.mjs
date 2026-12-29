@@ -69,7 +69,7 @@ class FakeEl {
 // window.go.main.App methods; unspecified ones return sane empty values so the
 // module's bottom init (refresh/refreshProxies/checkFpStatus/listDevices) runs
 // without throwing. Returns handles into the loaded module plus DOM helpers.
-export function loadApp({ apiImpl = {}, elements = {}, lang = 'zh-CN' } = {}) {
+export function loadApp({ apiImpl = {}, elements = {}, lang = 'zh-CN', platform = 'Win32' } = {}) {
   const registry = new Map();
   for (const [id, el] of Object.entries(elements)) registry.set(id, el);
   const getEl = (id) => {
@@ -123,7 +123,7 @@ export function loadApp({ apiImpl = {}, elements = {}, lang = 'zh-CN' } = {}) {
 
     window: windowStub,
     document: documentStub,
-    navigator: { language: 'en-US' },
+    navigator: { language: 'en-US', platform },
     localStorage: { getItem: () => lang, setItem: () => {} },
     setInterval: () => 0,
     clearInterval: () => {},
@@ -137,7 +137,7 @@ export function loadApp({ apiImpl = {}, elements = {}, lang = 'zh-CN' } = {}) {
     '\n;globalThis.__exports = { state, api, FP_GROUPS, fpCreateCtx, fpModalCtx,' +
     ' openEdit, saveEdit, attachFpField, syncFpInput, renderFpEditorCtx,' +
     ' derivedFields, EDIT_BASIC_FIELDS, uaVersion, updateVersionWarning,' +
-    ' updateResolutionWarning, onBackdropClick, moveProfileBefore,' +
+    ' updateResolutionWarning, updatePlatformWarning, platformMismatch, hostUACHPlatform, onBackdropClick, moveProfileBefore,' +
     ' moveProfileIntoGroup,' +
     ' composePxQuickLine, parsePxQuickLine, errText, relativeTime, countryName, geoText, savedGeoText,' +
     ' stop, profileRowHTML, launch, batchLaunch, createAndMaybeLaunch, refreshSettings, onKernelSelect, doFpInstall,' +

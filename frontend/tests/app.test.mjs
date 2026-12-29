@@ -427,6 +427,35 @@ test('resolution schema: no width/height fields, warning clears in custom mode',
   assert.strictEqual(warn.hidden, true, 'custom mode must not warn');
 });
 
+// Claiming another OS than the host's is warned about (editor and list), never
+// blocked, and never rewritten on the stored profile.
+test('platform differing from the host warns but is left alone', () => {
+  const app = loadApp({ platform: 'Win32' });
+  assert.strictEqual(app.hostUACHPlatform(), 'Windows');
+  assert.strictEqual(app.platformMismatch({ uachPlatform: 'Windows' }), false);
+  assert.strictEqual(app.platformMismatch({ uachPlatform: 'macOS' }), true);
+  assert.strictEqual(app.platformMismatch({ uachPlatform: '' }), false, 'unknown claim: no warning');
+
+  const warn = new FakeEl('fpm_uachPlatform_warn');
+  app.register('fpm_uachPlatform_warn', warn);
+  app.state.editDraft = { uachPlatform: 'macOS' };
+  app.updatePlatformWarning(app.fpModalCtx);
+  assert.strictEqual(warn.hidden, false);
+  assert.match(warn.textContent, /Windows/);
+  assert.strictEqual(app.state.editDraft.uachPlatform, 'macOS', 'the profile is not changed');
+  app.state.editDraft = { uachPlatform: 'Windows' };
+  app.updatePlatformWarning(app.fpModalCtx);
+  assert.strictEqual(warn.hidden, true);
+
+  const row = (p) => app.profileRowHTML({ id: 'x', name: 'n', userAgent: '', ...p });
+  assert.match(row({ uachPlatform: 'Linux' }), /row-warn/);
+  assert.doesNotMatch(row({ uachPlatform: 'Windows' }), /row-warn/);
+
+  // Unknown host (navigator.platform empty): nothing to compare, no warning.
+  const app2 = loadApp({ platform: '' });
+  assert.strictEqual(app2.platformMismatch({ uachPlatform: 'macOS' }), false);
+});
+
 // Quick proxy edit: the one-line form must round-trip through compose/parse
 // without losing any field, and its format must match the bulk import's
 // address-first shorthand.

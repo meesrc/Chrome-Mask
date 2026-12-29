@@ -783,3 +783,4 @@ body.has-fp-banner .main { margin-top: 38px; }
 
 /* Marks a window that has a launch password, next to its name. */
 .row-lock { color: var(--muted); font-size: 12px; }
+.row-warn { color: #f7c948; font-size: 12px; cursor: help; }
